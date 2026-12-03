@@ -4,3 +4,8 @@ from django.apps import AppConfig
 class PoiConfig(AppConfig):
     default_auto_field = 'django.db.models.BigAutoField'
     name = 'poi'
+    verbose_name = 'Catálogo de lugares'
+
+    def ready(self):
+        from . import labels
+        labels.apply()

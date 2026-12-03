@@ -1,5 +1,5 @@
-import 'package:apunta_descubre/logic/pointing.dart';
-import 'package:apunta_descubre/models/poi.dart';
+import 'package:apunta_descubre/features/pointing/domain/pointing.dart';
+import 'package:apunta_descubre/features/places/domain/poi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Poi poi(int id, double lat, double lon, {double? dist}) => Poi(

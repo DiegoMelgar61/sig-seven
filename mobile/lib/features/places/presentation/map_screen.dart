@@ -7,9 +7,9 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
-import '../logic/pointing.dart';
-import '../models/poi.dart';
-import '../services/api.dart';
+import '../../pointing/domain/pointing.dart';
+import '../data/places_api.dart';
+import '../domain/poi.dart';
 
 /// Centro del casco viejo, hasta tener el primer fix de GPS.
 const _defaultCenter = LatLng(-17.7839, -63.182);

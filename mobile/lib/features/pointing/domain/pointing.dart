@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import '../models/poi.dart';
+import '../../places/domain/poi.dart';
 
 /// Tolerancia angular: un punto está "apuntado" si el celular
 /// está orientado a menos de este ángulo de su rumbo.

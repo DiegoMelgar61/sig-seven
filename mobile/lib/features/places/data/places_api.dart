@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../models/poi.dart';
+import '../domain/poi.dart';
 
 /// URL base del backend. En un celular físico NO sirve "localhost":
 /// hay que pasar la IP de la PC en la red Wi-Fi:

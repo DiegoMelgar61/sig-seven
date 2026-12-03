@@ -1,16 +1,12 @@
+"""Contrato de la API de lugares."""
+import io
+
 from django.contrib.gis.geos import Point
+from django.core.management import call_command
 from django.test import TestCase
 
-from .geo import bearing
-from .models import Poi
-
-
-class BearingTests(TestCase):
-    def test_cardinal_directions(self):
-        self.assertAlmostEqual(bearing(0, 0, 1, 0), 0, places=3)      # norte
-        self.assertAlmostEqual(bearing(0, 0, 0, 1), 90, places=3)     # este
-        self.assertAlmostEqual(bearing(0, 0, -1, 0), 180, places=3)   # sur
-        self.assertAlmostEqual(bearing(0, 0, 0, -1), 270, places=3)   # oeste
+from ..models import Category, LocationStatus, Poi
+from .support import LAT, LON, setUpModule, tearDownModule  # noqa: F401 (guardia de red del módulo)
 
 
 class NearbyApiTests(TestCase):
@@ -42,3 +38,21 @@ class NearbyApiTests(TestCase):
         pk = Poi.objects.get(name='Cerca').pk
         d = self.client.get(f'/api/poi/{pk}/').json()
         self.assertEqual(d['geometry']['type'], 'Point')
+
+
+class ApiCompatibilityTests(TestCase):
+    def test_contract_keeps_verified_and_readable_category(self):
+        poi = Poi.objects.create(name='Plaza', category=Category.SQUARE, location=Point(LON, LAT, srid=4326),
+                                 location_evidence='privado')
+        props = self.client.get(f'/api/poi/{poi.pk}/').json()['properties']
+        self.assertEqual((props['category'], props['category_code'], props['verified']), ('Plaza', 'PLAZA', False))
+        self.assertEqual(props['location_status'], LocationStatus.PROVISIONAL)
+        for hidden in ('location_evidence', 'sources', 'images', 'location_accuracy_m'):
+            self.assertNotIn(hidden, props)
+        nearby = self.client.get('/api/poi/nearby/', {'lat': LAT, 'lon': LON}).json()['features'][0]
+        self.assertEqual(nearby['geometry']['coordinates'], [LON, LAT])
+
+    def test_check_catalog_command_passes_on_clean_data(self):
+        out = io.StringIO()
+        call_command('check_catalog', stdout=out)
+        self.assertIn('Sin errores graves', out.getvalue())

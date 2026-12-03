@@ -1,16 +1,22 @@
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
-from .geo import bearing
-from .models import Poi
+from ..services.geo import bearing
+from ..models import Poi
 
 FIELDS = (
     'id', 'name', 'category', 'year', 'description',
     'image', 'ai_story', 'verified',
+    'category_code', 'location_status', 'heritage_status',
 )
 
 
 class PoiSerializer(GeoFeatureModelSerializer):
+    # Contrato previo: 'category' es texto legible y 'verified' un booleano
+    category = serializers.CharField(source='get_category_display', read_only=True)
+    category_code = serializers.CharField(source='category', read_only=True)
+    verified = serializers.BooleanField(source='is_verified', read_only=True)
+
     class Meta:
         model = Poi
         geo_field = 'location'
