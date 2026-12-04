@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Estado | Vigente — documento canónico |
-| Versión | 1.4 (1.3 + reorientación UAGRM: objetivo, cobertura, capacidad D y procedencia de datos de terceros) |
+| Versión | 1.5 (1.4 + cliente Web en el contexto y Vitest como herramienta de pruebas; decisión D-01 de W0/W1) |
 | Fecha | 2026-12-04 |
 | Aprobación de cambios | Propietario del proyecto (ver R16) |
 | Puntos de entrada | `AGENTS.md` (Codex y agentes genéricos), `CLAUDE.md` (Claude) |
@@ -17,8 +17,9 @@ Este documento es la **única fuente de reglas de ingeniería** del repositorio.
 - **Backend:** Django + Django REST Framework + GeoDjango, en Python (`backend/`).
 - **Base de datos:** PostgreSQL 16 + PostGIS 3.4 (`docker-compose.yml`).
 - **Mobile:** Flutter/Dart orientado a Android (`mobile/`). El docente confirmó que el entregable es una aplicación móvil Flutter (ver `docs/design/REORIENTACION_UAGRM.md`).
+- **Web:** visor SIG en Vue 3 + TypeScript + Vite + MapLibre GL JS (`web/`, a partir de la fase W2), cliente de primer nivel del mismo backend (ver `docs/design/SIGSEVEN_WEB_BLUEPRINT.md` y `docs/ARCHITECTURE_STANDARD.md`).
 - **Infraestructura:** Docker Compose.
-- **Objetivo:** aplicación móvil Flutter para localizar, consultar y navegar por la infraestructura y los servicios de la Universidad Autónoma Gabriel René Moreno (UAGRM), utilizando información geográfica.
+- **Objetivo:** SIG-SEVEN comprende un visor SIG Web y una aplicación móvil operativa, ambos sobre un backend geográfico compartido, para localizar, consultar y navegar por la infraestructura y los servicios de la Universidad Autónoma Gabriel René Moreno (UAGRM), utilizando información geográfica.
 - **Cobertura geográfica inicial:** zonas Módulos y Campo Universitario de la UAGRM (Santa Cruz de la Sierra, Bolivia); El Vallecito registrado sin cobertura completa.
 - **Capacidades históricas conservadas:** el catálogo de monumentos del casco viejo y el reconocimiento visual experimental se mantienen, pero no son el objetivo principal.
 
@@ -200,6 +201,7 @@ Toda modificación incorpora una validación proporcional a su impacto. Según c
 |---|---|
 | Unitarias backend | `docker compose exec web python manage.py test poi` (requiere PostGIS) |
 | Unitarias mobile | `flutter test` |
+| Unitarias web | Vitest (`npm run test` en `web/`, desde W2) |
 | Integración y contrato API | Tests de Django sobre los endpoints (formato GeoJSON, códigos HTTP) |
 | Manejo de errores | Tests de casos inválidos (400, 401/403, 422, 5xx según el contrato) |
 | Android | Verificación en dispositivo físico (GPS y brújula no funcionan en emulador) |

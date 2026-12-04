@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Estado | Vigente — fuente canónica de la **estructura** del repositorio |
-| Versión | 1.2 (1.1 + feature mobile `campus` y `core/api_client.dart`) |
+| Versión | 1.3 (1.2 + cliente Web, inventario de `ocr`, `photo_search` y `pointing`, y dependencia HTTP real; D-01 y D-02 de W0/W1) |
 | Fecha | 2026-12-04 |
 | Relación | Obligatorio según `docs/ENGINEERING_RULES.md` (R17). Las reglas de calidad, Git, SIG e IA siguen en ese documento |
 
@@ -22,7 +22,7 @@ Este documento define **dónde va cada cosa**. No repite las reglas de ingenier�
 3. Cada archivo tiene **una** finalidad que se deduce de su ruta.
 4. Un dominio no mezcla lógica de otro; comparte datos solo a través de su interfaz pública (§6).
 5. Una integración externa existe **una sola vez** en todo el repositorio.
-6. Las excepciones que imponen Django o Flutter se aceptan y se documentan (§5).
+6. Las excepciones que imponen Django, Flutter o Vue se aceptan y se documentan (§5).
 
 ### Principios de diseño
 
@@ -37,14 +37,15 @@ Este documento define **dónde va cada cosa**. No repite las reglas de ingenier�
 
 ## 2. Dominios actuales
 
-| Dominio | Backend | Mobile | Capacidad (ENGINEERING_RULES) |
-|---|---|---|---|
-| Catálogo de lugares | app Django `poi` | `features/places/` | B (localización y cercanía) |
-| Apuntado por sensores | — (solo cliente) | `features/pointing/` | C |
-| Reconocimiento visual (experimental) | app Django `recognition` (servicio `vision`) | — | A |
-| Infraestructura universitaria (UAGRM) | app Django `infraestructura` | `features/campus/` | D |
+| Dominio | Backend | Mobile | Web (desde W2) | Capacidad (ENGINEERING_RULES) |
+|---|---|---|---|---|
+| Catálogo de lugares | app Django `poi` | `features/places/` | — | B (localización y cercanía) |
+| Apuntado por sensores | — (solo cliente) | `features/pointing/` | — | C |
+| Reconocimiento visual (experimental) | app Django `recognition` (servicio `vision`) | — | — | A |
+| Infraestructura universitaria (UAGRM) | app Django `infraestructura` | `features/campus/` | `features/campus/` | D |
+| Lectura de carteles (OCR) | app Django `ocr` (sin modelos); endpoint en `infraestructura/api/photo_search.py` | `features/photo_search/` | — | D (búsqueda por texto de una foto) |
 
-El OCR y la evaluación de evidencias **todavía no existen**; se crean siguiendo §7.
+La evaluación de evidencias **todavía no existe**; se crea siguiendo §7.
 
 ---
 
@@ -121,11 +122,67 @@ mobile/test/features/<feature>/       # tests espejo de lib/
 | `features/places/domain/poi.dart` | places | Entidad `Poi` y parseo GeoJSON |
 | `features/places/presentation/map_screen.dart` | places | Mapa, GPS y brújula (usa `pointing`) |
 | `features/pointing/domain/pointing.dart` | pointing | Cálculo puro del punto apuntado |
-| `features/campus/domain/` | campus | Geometrías GeoJSON, modelos, catálogo y búsqueda (sin Flutter) |
+| `features/pointing/domain/sensor_readings.dart` | pointing | Lecturas de GPS y brújula como valores puros |
+| `features/pointing/domain/campus_pointing.dart` | pointing | Candidatos del predio en la dirección apuntada (usa `campus/domain/`) |
+| `features/pointing/data/device_sensors.dart` | pointing | Fuente única de GPS, brújula y permisos del dispositivo |
+| `features/pointing/application/campus_pointing_controller.dart` | pointing | Estado de «Apuntar»: suscripciones, ciclo de vida y resultado |
+| `features/pointing/presentation/campus_pointing_screen.dart` | pointing | Pantalla de apuntado y radar |
+| `features/campus/domain/` | campus | Geometrías GeoJSON, modelos, catálogo, búsqueda y ruta (sin Flutter) |
 | `features/campus/data/campus_api.dart` | campus | Lectura paginada de `/api/infraestructura/` y consulta de rutas |
 | `features/campus/application/campus_controller.dart` | campus | Estado de carga, capas visibles y selección |
 | `features/campus/application/route_controller.dart` | campus | Estado de «Cómo llegar»: puntos, cálculo y resultado |
-| `features/campus/presentation/` | campus | Mapa principal, capas y leyenda, ficha, búsqueda, listado y panel de ruta |
+| `features/campus/presentation/` | campus | Mapa principal, acciones, capas y leyenda, ficha, búsqueda, tabla con filtros, estado del catálogo y panel de ruta |
+| `features/photo_search/domain/photo_result.dart` | photo_search | Candidatos devueltos por la búsqueda por foto |
+| `features/photo_search/data/photo_api.dart` | photo_search | Envío de la foto a `buscar-por-foto/` (usa `core/api_client.dart`) |
+| `features/photo_search/data/photo_source.dart` | photo_search | Selección de la imagen desde la galería |
+| `features/photo_search/application/photo_search_controller.dart` | photo_search | Estado de procesamiento, reintento y descarte de respuestas previas |
+| `features/photo_search/presentation/photo_search_screen.dart` | photo_search | Vista previa, análisis y confirmación del candidato |
+
+`main.dart` compone las features (inyecta `ApiClient` y abre las pantallas); entre features solo se importa el `domain/` público.
+
+---
+
+## 4 bis. Web (Vue, desde W2)
+
+Cliente Web de primer nivel (D-01). Reutiliza el backend Django y sus contratos de `/api/infraestructura/` (`README.md`, «Contrato de la API»); **no** tiene backend propio ni duplica reglas del servidor. La estructura se crea en W2 con su primer archivo real; ninguna carpeta se adelanta.
+
+### 4 bis.1 Estructura
+
+```
+web/
+├── index.html, package.json, package-lock.json   # versiones acotadas y lockfile (R14)
+├── vite.config.ts                                 # proxy /api y /admin al backend en desarrollo
+├── tsconfig.json
+├── .env.example                                   # VITE_API_URL (vacío = mismo origen)
+├── src/
+│   ├── main.ts, App.vue                           # arranque y composición
+│   ├── core/api_client.ts                         # transporte HTTP único: URL base, timeout, JSON, ApiError
+│   └── features/campus/
+│       ├── domain/                                # TypeScript puro, sin Vue ni MapLibre, con tests
+│       ├── data/                                  # operaciones de /api/infraestructura/ (usa core/api_client.ts)
+│       ├── application/                           # composables: carga por predio, selección y filtros
+│       └── presentation/                          # componentes .vue (selector, capas, ficha, tabla)
+│           └── map/                               # CampusMap.vue y su configuración de capas y cámara
+└── tests/features/campus/                         # tests espejo de src/ (Vitest)
+```
+
+### 4 bis.2 Responsabilidades
+
+| Carpeta / archivo | Contiene | No contiene |
+|---|---|---|
+| `core/api_client.ts` | Único transporte HTTP (R05) | Rutas o parseo de un dominio |
+| `domain/` | Modelos, parseo GeoJSON, catálogo, búsqueda, máscara, límites y formato | Vue, MapLibre, `fetch` |
+| `data/` | Una función por endpoint y paginación | Estado de pantalla |
+| `application/` | Estado reactivo, descarte de respuestas tardías y errores | Llamadas a MapLibre |
+| `presentation/` | Componentes y estados de carga, error, vacío y éxito | Reglas de dominio |
+| `presentation/map/` | `CampusMap.vue`, **único** módulo que importa `maplibre-gl`; capas y cámara declarativas | Cálculos geométricos (van en `domain/`) |
+
+### 4 bis.3 Dependencias permitidas
+
+- Ejecución: `vue`, `maplibre-gl`.
+- Desarrollo: `vite`, `@vitejs/plugin-vue`, `typescript`, `vue-tsc`, `vitest`, `@vue/test-utils`, `jsdom`.
+- Pinia, vue-router, librerías de tablas o de componentes visuales se incorporan solo con una necesidad real y justificada (R14).
+- Configuración por `VITE_API_URL`; en desarrollo, el proxy de Vite sirve la API en el mismo origen, por lo que no se amplía CORS. Ninguna clave de servicio vive en `web/` (R11).
 
 ---
 
@@ -147,7 +204,7 @@ Las etiquetas en español (`verbose_name`) viven en `labels.py` y se aplican en 
 ### 5.4 Dominio `recognition` (Fase 2.A, aprobadas por el propietario en la Fase 2.A.1)
 
 - **Imagen separada:** sus dependencias (PyTorch, timm, numpy) se instalan solo en `Dockerfile.vision`; sus tests se omiten en la imagen `web` (`recognition/tests/__init__.py`).
-- **Cliente HTTP compartido:** `recognition.integrations.dinov2` usa `poi.integrations.http` para descargar los pesos, en lugar de duplicar el cliente (§7.4). Junto con la de §5.6, son las únicas importaciones entre dominios fuera de `models`/`services/`.
+- **Cliente HTTP compartido:** `recognition.integrations.dinov2` usa `poi.integrations.http` para descargar los pesos, en lugar de duplicar el cliente (§7.4), y el comando `fetch_visual_model` importa de ese módulo `ExternalServiceError`. Con las de §5.6, son las únicas importaciones entre dominios fuera de `models`/`services/`.
 - **Comandos → `services/`:** `recognize_photo` y `explore_visual_index` llaman a operaciones de `services/` (dependencia hacia adentro); la tabla de §6 no lista `services/` para los comandos.
 - **Modelo inyectado:** `services/recognition.py` recibe el extractor como parámetro y no importa `integrations/`.
 
@@ -155,9 +212,15 @@ Las etiquetas en español (`verbose_name`) viven en `labels.py` y se aplican en 
 
 - §7 pide nombres funcionales en inglés; el propietario aprobó `infraestructura` como nombre de la app. Los identificadores Python internos siguen en inglés y las tablas en español y MAYÚSCULAS (R07).
 
-### 5.6 Cliente HTTP compartido en `infraestructura` (UAGRM-5, pendiente de aprobación del propietario)
+### 5.6 Cliente HTTP compartido en `infraestructura` (UAGRM-5; excepción temporal aceptada en D-02, W1)
 
-- `infraestructura.integrations.overpass` descarga de Overpass API con `poi.integrations.http`, por el mismo motivo que §5.4: un único cliente HTTP (R05) en lugar de duplicarlo. Si se aprueba, el cliente podría moverse a un paquete compartido; mientras tanto se registra aquí como excepción.
+- `infraestructura.integrations.overpass` descarga de Overpass API con `poi.integrations.http` (`fetch_json`), por el mismo motivo que §5.4: un único cliente HTTP (R05) en lugar de duplicarlo. El comando `fetch_osm_infrastructure` importa de ese módulo `ExternalServiceError`.
+- Se acepta como **excepción temporal**: el cliente sigue en `poi` y no se extrae en W1. Moverlo a un paquete compartido requiere una fase propia que actualice §5.4 y este apartado.
+
+### 5.7 App `ocr` sin modelos (UAGRM-7/8)
+
+- `ocr` no tiene `models.py`, `api/` ni migraciones: solo `services/images.py` (validación y preparación de la foto) e `integrations/tesseract.py` (extracción de texto). El endpoint vive en `infraestructura/api/photo_search.py` porque los candidatos son elementos del catálogo D.
+- `infraestructura/api/` importa `ocr.services.images` (permitido: `services/` público). `config/urls.py` importa `ocr.integrations.tesseract` e inyecta el extractor en la vista, de modo que `api/` no importa `integrations/` (§6).
 
 ---
 
@@ -176,7 +239,8 @@ Las etiquetas en español (`verbose_name`) viven en `labels.py` y se aplican en 
 
 - **Entre dominios:** solo a través de modelos y `services/` públicos; nunca módulos privados (`_funcion`) ni `importers/` ajenos.
 - **Sin ciclos:** `models` es la hoja; el resto depende de él.
-- **Mobile:** `presentation → domain/data`; `domain` no importa Flutter; una feature puede usar el `domain/` público de otra (`pointing` usa `places/domain/poi.dart`), nunca su `presentation/`.
+- **Mobile:** `presentation → domain/data`; `domain` no importa Flutter; una feature puede usar el `domain/` público de otra (`pointing` usa `places/domain/poi.dart` y `campus/domain/`), nunca su `presentation/`.
+- **Web:** `presentation → application → domain/data`; `data → core/api_client.ts`; `domain/` no importa Vue, MapLibre ni `data/`; solo `presentation/map/CampusMap.vue` importa `maplibre-gl`. Web y mobile no comparten código: comparten el contrato HTTP.
 
 ---
 
@@ -201,6 +265,6 @@ Una implementación cumple el estándar si:
 - [ ] Las importaciones respetan §6 (sin ciclos; `python -c "import <modulo>"` funciona para cada módulo nuevo).
 - [ ] No se duplicó una integración, un cliente HTTP ni un cálculo existente.
 - [ ] `manage.py check` y `makemigrations --check` pasan sin cambios.
-- [ ] Los tests backend (`manage.py test <app>`) y mobile (`flutter analyze`, `flutter test`) pasan.
+- [ ] Los tests backend (`manage.py test <app>`), mobile (`flutter analyze`, `flutter test`) y web (`vue-tsc --noEmit`, Vitest, cuando exista `web/`) pasan.
 - [ ] Los contratos HTTP existentes no cambiaron (o el cambio está aprobado y documentado).
 - [ ] Las excepciones al estándar están registradas en §5.

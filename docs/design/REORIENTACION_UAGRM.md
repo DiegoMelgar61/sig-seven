@@ -18,11 +18,12 @@ Convención de origen de cada afirmación:
 
 ## 1. Interpretación y decisión de plataforma
 
-**Objetivo principal:** desarrollar una aplicación móvil Flutter para localizar, consultar y navegar por la infraestructura y los servicios de la Universidad Autónoma Gabriel René Moreno (UAGRM), utilizando información geográfica.
+**Objetivo principal:** SIG-SEVEN comprende un visor SIG Web y una aplicación móvil operativa, ambos sobre un backend geográfico compartido, para localizar, consultar y navegar por la infraestructura y los servicios de la Universidad Autónoma Gabriel René Moreno (UAGRM), utilizando información geográfica.
 
 - [DOC] El PDF plantea "elaborar un plano geográfico y desarrollar una aplicación web".
 - [PROF] El docente aclaró que el entregable es una **aplicación móvil en Flutter**. Esta aclaración prevalece sobre el texto del PDF.
-- [DEC] No se crea un frontend web ni se usa Flutter Web. Se conserva el backend Django/GeoDjango/PostGIS como fuente de datos y servicios geográficos, y la app Flutter existente como cliente.
+- [DEC, sustituida en W0/W1 por D-01] ~~No se crea un frontend web ni se usa Flutter Web.~~ Se conserva el backend Django/GeoDjango/PostGIS como fuente de datos y servicios geográficos, y la app Flutter existente como cliente.
+- [DEC] D-01 (W0/W1): **SIG-SEVEN comprende un visor SIG Web y una aplicación móvil operativa, ambos sobre un backend geográfico compartido.** El visor Web (Vue 3, TypeScript, Vite y MapLibre GL JS) es un cliente de primer nivel que se construye desde W2; no usa Flutter Web. La aplicación Flutter sigue siendo el entregable móvil aclarado por el docente. Ver `SIGSEVEN_WEB_BLUEPRINT.md`.
 - [DOC] Problema: docentes, estudiantes y visitantes necesitan localizar ambientes y servicios universitarios.
 - [DOC] Producto final: plano digital universitario con leyenda y tabla de infraestructura.
 
@@ -298,11 +299,14 @@ Cada fase tiene un único prompt principal y produce funcionalidad verificable.
 | 1 | UAGRM-1 Catálogo geográfico universitario | **Implementado** (app `infraestructura`; ver [`UAGRM1_CATALOGO_INFRAESTRUCTURA.md`](UAGRM1_CATALOGO_INFRAESTRUCTURA.md)). Los establecimientos de comida quedaron bloqueados por fuente no acreditada | — |
 | 2 | UAGRM-2 Visualización y búsqueda en Flutter | **Implementado** (feature `campus`; ver [`UAGRM2_FLUTTER_MAPA.md`](UAGRM2_FLUTTER_MAPA.md)). Validación en dispositivo físico pendiente | 1 |
 | 3 | UAGRM-3 Rutas internas | **Implementado** (grafo y Dijkstra en `infraestructura`, `POST /api/infraestructura/rutas/calcular/`, «Cómo llegar» en `campus`; ver [`UAGRM3_NAVEGACION_INTERNA.md`](UAGRM3_NAVEGACION_INTERNA.md)). Verificación de senderos en campo pendiente | 1, 2 |
-| 4 | UAGRM-4 Información por apuntado | Apuntado sobre elementos universitarios, incluidos polígonos | 1, 2 |
-| 5 | UAGRM-5 Operaciones SIG y presentación | Procedimiento de digitalización, clasificación, superficies, plano con leyenda y tabla | 1 (datos de levantamiento) |
-| 6 | UAGRM-6 Validación física y demo | Prueba en campo con dispositivo, guion de demo, registro de limitaciones | 2–5 |
+| 4 | UAGRM-4 Levantamiento | Flujo técnico implementado; [inventario físico pendiente](UAGRM4_LEVANTAMIENTO_INFRAESTRUCTURA.md) | 1, 2 |
+| 5 | UAGRM-5 Inventario cartográfico | [265 elementos OSM importados](UAGRM5_INVENTARIO_CARTOGRAFICO.md), con verificación en campo pendiente | 1, 4 |
+| 6 | UAGRM-6 Apuntado geográfico | [Apuntado por sensores implementado](UAGRM6_APUNTADO_GEOGRAFICO.md), con validación física pendiente | 2, 5 |
+| 7 | UAGRM-7 Búsqueda por fotografía | [OCR local, candidatos y mapa](UAGRM7_BUSQUEDA_POR_FOTO.md); validación física y fotos independientes pendientes | 2, 5 |
+| 8 | UAGRM-8 Operaciones SIG | [Métricas, tabla cartográfica, curaduría y matriz académica](UAGRM8_OPERACIONES_SIG.md); inventario físico pendiente | 1–7 |
+| 9 | UAGRM-9 Integración UX móvil | [Mapa, navegación, ficha compartida y recorridos verificados](UAGRM9_INTEGRACION_UX.md); validación física pendiente | 2–8 |
 
-Tarea paralela continua: **levantamiento de datos** en MOD y CAM (edificios, unidades, servicios, seguridad, entradas). Sin ella, las fases 2 a 4 funcionan solo con comida, zonas y senderos.
+Tarea paralela continua: **levantamiento de datos** en MOD y CAM (edificios, unidades, servicios, seguridad, entradas). El inventario OSM inicial no sustituye la verificación en campo.
 
 ---
 
@@ -317,7 +321,7 @@ Tarea paralela continua: **levantamiento de datos** en MOD y CAM (edificios, uni
 | Precisión de GPS y brújula | Apuntado ambiguo | Mostrar candidatos y límites; validar en campo |
 | Puntos de comida derivados de Google Maps | Restricciones de uso de datos de terceros | Verificar en campo y registrar la fuente propia |
 | Datos OSM con licencia ODbL | Obligación de atribución | Atribución visible en la app y en el README |
-| Documento del PDF menciona aplicación web | Malentendido en la evaluación | Este documento registra la aclaración del docente [PROF] |
+| Documento del PDF menciona aplicación web | Malentendido en la evaluación | Este documento registra la aclaración del docente [PROF]; desde D-01 la plataforma incluye además el visor SIG Web |
 
 ### 11.2 Decisiones pendientes del propietario
 
