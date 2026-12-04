@@ -2,7 +2,7 @@
 from django.contrib.auth.models import User
 from django.test import TestCase
 
-from ..models import SpatialElement
+from ..models import DataSource, SpatialElement
 from .support import seed_base
 
 MODELS = ('datasource', 'campus', 'zone', 'category', 'spatialelement', 'organizationalunit',
@@ -46,11 +46,13 @@ class AdminTests(TestCase):
         from ..models import OrganizationalUnit, UnitType
         from .support import building_polygon
         b = self.base
+        field = DataSource.objects.create(code='CAMPO', name='Levantamiento de campo', license='Propia',
+                                          reuse_status='AUTORIZADA')
         unit = OrganizationalUnit.objects.create(code='FAC', name='Facultad', unit_type=UnitType.FACULTY,
                                                  source=b['osm'])
         response = self.client.post('/admin/infraestructura/spatialelement/add/', {
             'zone': b['zone'].pk, 'category': b['building'].pk, 'code': 'ED-1', 'name': 'Edificio 1',
-            'geometry': building_polygon().ewkt, 'source': b['osm'].pk, 'source_ref': 'way/9',
+            'geometry': building_polygon().ewkt, 'source': field.pk, 'source_ref': 'way/9',
             'verification_status': 'IMPORTADO', 'notes': 'Contorno de prueba.',
             'placements-TOTAL_FORMS': 1, 'placements-INITIAL_FORMS': 0,
             'placements-0-unit': unit.pk, 'placements-0-role': 'DECANATURA',
@@ -58,6 +60,6 @@ class AdminTests(TestCase):
         })
         self.assertEqual(response.status_code, 302, response.content[:2000])
         feature = self.client.get('/api/infraestructura/elementos/').json()['features'][0]
-        self.assertEqual((feature['geometry']['type'], feature['properties']['source']), ('Polygon', 'OSM'))
+        self.assertEqual((feature['geometry']['type'], feature['properties']['source']), ('Polygon', 'CAMPO'))
         unit_json = self.client.get('/api/infraestructura/unidades/').json()['results'][0]
         self.assertEqual(unit_json['locations'][0]['element'], 'ED-1')

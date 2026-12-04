@@ -32,6 +32,11 @@ class GeographicCurationForm(forms.ModelForm):
 
     def clean(self):
         values = super().clean()
+        source = values.get('source')
+        if source and source.code == 'OSM':
+            # OSM solo entra por la importación; el Admin no puede atribuirle (alta ni cambio) un registro manual
+            self.add_error('source', 'La fuente OSM es de importación automática: '
+                           'usa una fuente de levantamiento de campo.')
         if self.instance.pk and 'geometry' in values and 'geometry' not in self.changed_data:
             # El widget puede reproyectar una figura sin que la persona la haya editado.
             values['geometry'] = self.initial['geometry']
@@ -51,6 +56,12 @@ class CuratedGeometryAdmin(GISModelAdmin):
     # Texto visible para cargar coordenadas de campo en EWKT (SRID=4326); el mapa arranca en Santa Cruz
     gis_widget_kwargs = {'attrs': {'display_raw': True, 'default_lon': -63.18, 'default_lat': -17.78,
                                    'default_zoom': 14}}
+
+    def has_delete_permission(self, request, obj=None):
+        # Los registros importados de OSM no se borran por el Admin, aunque el usuario tenga el permiso
+        if obj is not None and obj.source.code == 'OSM':
+            return False
+        return super().has_delete_permission(request, obj)
 
     def get_readonly_fields(self, request, obj=None):
         if obj and obj.source.code == 'OSM':
@@ -75,6 +86,15 @@ class DataSourceAdmin(admin.ModelAdmin):
     list_display = ('code', 'name', 'license', 'reuse_status')
     list_filter = ('reuse_status',)
     search_fields = ('code', 'name')
+
+    # La protección de los registros importados depende del código OSM: no se renombra ni se borra
+    def get_readonly_fields(self, request, obj=None):
+        return ('code',) if obj and obj.code == 'OSM' else ()
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.code == 'OSM':
+            return False
+        return super().has_delete_permission(request, obj)
 
 
 @admin.register(Campus)

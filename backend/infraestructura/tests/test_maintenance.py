@@ -2,7 +2,7 @@
 
 Todas las escrituras ocurren en la base de pruebas aislada de Django; nunca en DEV.
 """
-from django.contrib.admin.models import ADDITION, CHANGE, LogEntry
+from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
 from django.contrib.auth.models import Permission, User
 from django.contrib.gis.geos import Point, Polygon
 from django.test import TestCase
@@ -246,3 +246,86 @@ class CapabilitiesTests(MaintenanceBase):
         self.client.force_login(staff('editor', *EDITOR_PERMISSIONS))
         for method in methods():
             self.assertEqual(method(CAPABILITIES).status_code, 405)
+
+
+DELETER_PERMISSIONS = (*EDITOR_PERMISSIONS, 'delete_spatialelement')
+
+
+class ProtectedSourceTests(MaintenanceBase):
+    """W7: las brechas S1 y S2 se bloquean en el servidor, no solo ocultando botones."""
+
+    def osm_element(self):
+        return SpatialElement.objects.create(zone=self.b['zone'], category=self.b['building'], code='OSM-W7',
+                                             name='Edificio OSM', source=self.b['osm'], source_ref='way/7',
+                                             geometry=building_polygon())
+
+    def own_element(self):
+        return SpatialElement.objects.create(zone=self.b['zone'], category=self.entrance, code='W7-PROPIO',
+                                             name='Registro propio', source=self.field, geometry=point())
+
+    def test_deleter_cannot_delete_protected_osm_element_even_with_forged_post(self):
+        element = self.osm_element()
+        self.client.force_login(staff('borrador', *DELETER_PERMISSIONS))
+        url = f'{ADMIN}{element.pk}/delete/'
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, {'post': 'yes'}).status_code, 403)
+        self.assertTrue(SpatialElement.objects.filter(pk=element.pk).exists())
+        self.assertFalse(LogEntry.objects.filter(object_id=str(element.pk)).exists())
+
+    def test_deleter_can_delete_authorized_non_osm_element_and_it_is_audited(self):
+        element = self.own_element()
+        user = staff('borrador', *DELETER_PERMISSIONS)
+        self.client.force_login(user)
+        self.assertEqual(self.client.post(f'{ADMIN}{element.pk}/delete/', {'post': 'yes'}).status_code, 302)
+        self.assertFalse(SpatialElement.objects.filter(pk=element.pk).exists())
+        self.assertTrue(LogEntry.objects.filter(user=user, object_id=str(element.pk), action_flag=DELETION).exists())
+
+    def test_bulk_delete_action_cannot_remove_protected_elements(self):
+        protected, own = self.osm_element(), self.own_element()
+        self.client.force_login(staff('borrador', *DELETER_PERMISSIONS))
+        self.client.post(f'{ADMIN}', {'action': 'delete_selected', '_selected_action': [protected.pk, own.pk],
+                                      'post': 'yes'})
+        self.assertTrue(SpatialElement.objects.filter(pk=protected.pk).exists())
+        self.assertTrue(SpatialElement.objects.filter(pk=own.pk).exists())
+        self.assertNotContains(self.client.get(ADMIN), 'delete_selected')
+
+    def test_admin_add_cannot_attribute_geometry_to_the_osm_source(self):
+        self.client.force_login(staff('editor', *EDITOR_PERMISSIONS))
+        response = self.client.post(f'{ADMIN}add/', self.form(point(), source=self.b['osm'].pk))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('importación automática', str(response.context['adminform'].form.errors['source']))
+        self.assertFalse(SpatialElement.objects.exists())
+
+    def test_admin_change_cannot_switch_a_manual_record_to_the_osm_source(self):
+        element = self.own_element()
+        self.client.force_login(staff('editor', *EDITOR_PERMISSIONS))
+        response = self.client.post(f'{ADMIN}{element.pk}/change/', self.form(
+            point(), code='W7-PROPIO', source=self.b['osm'].pk))
+        self.assertEqual(response.status_code, 200)
+        element.refresh_from_db()
+        self.assertEqual(element.source.code, 'CAMPO')
+
+    def test_admin_add_with_field_source_still_works_and_stays_unverified(self):
+        self.client.force_login(staff('editor', *EDITOR_PERMISSIONS))
+        self.assertEqual(self.client.post(f'{ADMIN}add/', self.form(point())).status_code, 302)
+        self.assertEqual(SpatialElement.objects.get().verification_status, 'IMPORTADO')
+
+    def test_verified_status_requires_written_evidence(self):
+        self.client.force_login(staff('editor', *EDITOR_PERMISSIONS))
+        response = self.client.post(f'{ADMIN}add/', self.form(point(), verification_status='VERIFICADO'))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('evidencia', str(response.context['adminform'].form.errors['verification_evidence']))
+        self.assertFalse(SpatialElement.objects.exists())
+
+    def test_osm_source_cannot_be_renamed_or_deleted_to_bypass_protection(self):
+        # Renombrar la fuente OSM anularía S1 y S2 para todos sus registros
+        self.client.force_login(staff('curador', 'view_datasource', 'change_datasource', 'delete_datasource'))
+        url = f'/admin/infraestructura/datasource/{self.b["osm"].pk}/'
+        page = self.client.get(f'{url}change/')
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, 'name="code"')
+        self.assertEqual(self.client.post(f'{url}delete/', {'post': 'yes'}).status_code, 403)
+        self.b['osm'].refresh_from_db()
+        self.assertEqual(self.b['osm'].code, 'OSM')
+        # Las demás fuentes siguen siendo editables por código
+        self.assertContains(self.client.get(f'/admin/infraestructura/datasource/{self.field.pk}/change/'), 'name="code"')

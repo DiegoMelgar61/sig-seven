@@ -92,11 +92,13 @@ class ControlledCurationTests(TestCase):
         self.b = seed_base()
         self.user = User.objects.create_superuser('curator', 'test@example.test', 'test')
         self.client.force_login(self.user)
+        self.field = DataSource.objects.create(code='CAMPO', name='Levantamiento de campo', license='Propia',
+                                               reuse_status='AUTORIZADA')
 
     def form(self, geometry, **fields):
         return {
             'zone': self.b['zone'].pk, 'category': self.b['office'].pk, 'code': 'CUR-1',
-            'name': 'Registro aislado', 'source': self.b['osm'].pk, 'source_ref': 'node/50',
+            'name': 'Registro aislado', 'source': self.field.pk, 'source_ref': 'node/50',
             'geometry': geometry.ewkt, 'verification_status': 'IMPORTADO', 'notes': 'Descripción de prueba.',
             'placements-TOTAL_FORMS': 0, 'placements-INITIAL_FORMS': 0,
             'services-TOTAL_FORMS': 0, 'services-INITIAL_FORMS': 0,
@@ -108,6 +110,8 @@ class ControlledCurationTests(TestCase):
         element = SpatialElement.objects.get()
         before = bytes(element.geometry.ewkb)
         self.assertEqual(self.client.post(f'{ADMIN}add/', self.form(point(), code='CUR-2')).status_code, 200)
+        # El Admin ya no crea registros OSM: se simula un elemento importado para probar su protección
+        SpatialElement.objects.update(source=self.b['osm'])
         self.assertEqual(SpatialElement.objects.count(), 1)
         change_url = f'{ADMIN}{element.pk}/change/'
         modified = self.form(building_polygon(), name='Nombre revisado', source_ref='node/99',
@@ -135,8 +139,7 @@ class ControlledCurationTests(TestCase):
         self.assertEqual(SpatialElement.objects.count(), 0)
 
     def test_attribute_only_edit_preserves_widget_roundtrip_geometry(self):
-        field_source = DataSource.objects.create(code='CAMPO', name='Campo', license='Propia',
-                                                 reuse_status='AUTORIZADA')
+        field_source = self.field
         self.assertEqual(
             self.client.post(f'{ADMIN}add/', self.form(point(), source=field_source.pk)).status_code, 302)
         element = SpatialElement.objects.get()
