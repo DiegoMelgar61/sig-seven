@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiClient } from '../../../../src/core/api_client';
 import { createCampusApi } from '../../../../src/features/campus/data/campus_api';
 import { parseZones } from '../../../../src/features/campus/domain/models';
-import { elementFeature, fakeFetch, MOD_EAST, MOD_WEST, page, pathFeature, point, polygon, zoneFeature, zonesBody } from '../../../fixtures';
+import { elementFeature, fakeFetch, MOD_EAST, MOD_WEST, page, pathFeature, point, polygon, zoneFeature, zonesBody, categoriesBody } from '../../../fixtures';
 
 const BASE = 'http://visor.test';
 const E = '/api/infraestructura/elementos/';
@@ -19,6 +19,19 @@ describe('createCampusApi', () => {
     expect((await api.zones()).items.map((z) => z.code)).toEqual(['CAM', 'MOD']);
     expect((await api.sedes())[0]?.zones).toEqual(['CAM', 'MOD']);
     expect(calls).toEqual(['/api/infraestructura/zonas/', '/api/infraestructura/sedes/']);
+  });
+
+  it('categorías: lista no paginada con jerarquía por código', async () => {
+    const { impl, calls } = fakeFetch({ '/api/infraestructura/categorias/': categoriesBody() });
+    const api = createCampusApi(new ApiClient({ baseUrl: BASE, fetchImpl: impl }));
+    const categories = await api.categories();
+    expect(categories.find((c) => c.code === 'EDIFICIO')).toEqual({
+      code: 'EDIFICIO',
+      name: 'Edificio',
+      parent: 'EDIFICACION',
+      geometryKind: 'POLYGON',
+    });
+    expect(calls).toEqual(['/api/infraestructura/categorias/']);
   });
 
   it('pide el predio con page_size=1000, sigue las páginas, deduplica y no mezcla zonas', async () => {

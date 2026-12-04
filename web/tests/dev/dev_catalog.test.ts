@@ -5,6 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { ApiClient } from '../../src/core/api_client';
 import { createCampusApi } from '../../src/features/campus/data/campus_api';
 import { cameraLimits, geometryBounds, maskOuterBounds } from '../../src/features/campus/domain/bounds';
+import { summarize } from '../../src/features/campus/domain/catalog';
+import { buildCategoryIndex, classify, OTHER_GROUP } from '../../src/features/campus/domain/classification';
+import { GLYPH_RANGES, labelCandidates } from '../../src/features/campus/domain/labels';
 import { buildMask } from '../../src/features/campus/domain/mask';
 import type { AreaGeometry, Position, Ring } from '../../src/features/campus/domain/models';
 import { maskCovers } from '../features/campus/domain/mask_support';
@@ -80,5 +83,48 @@ describe.skipIf(!DEV)('DEV: catálogo real por predio', () => {
       expect(inside).toBeGreaterThan(0);
       expect(cameraLimits(bbox, { width: 1280, height: 720 }, { top: 64, right: 56, bottom: 48, left: 24 })).not.toBeNull();
     }
+  });
+});
+
+describe.skipIf(!DEV)('DEV: cartografía temática (W3)', () => {
+  const api = createCampusApi(new ApiClient({ baseUrl: DEV, timeoutMs: 30000 }));
+  const ROOTS = ['ACCESO', 'ALIMENTACION', 'AREA_VERDE', 'DEPORTE', 'EDIFICACION', 'SEGURIDAD', 'SERVICIO'];
+
+  it('categorías reales: jerarquía de 7 raíces y todos los elementos clasificados sin duplicar', async () => {
+    const categories = await api.categories();
+    const index = buildCategoryIndex(categories);
+    expect(categories.filter((c) => c.parent === null).map((c) => c.code).sort()).toEqual(ROOTS);
+    expect(categories.every((c) => c.parent === null || ROOTS.includes(index.rootOf(c.code)))).toBe(true);
+    let unnamed = 0;
+    for (const zone of (await api.zones()).items) {
+      const catalog = await api.catalog(zone);
+      const groups = classify(catalog.elements, index, ROOTS);
+      expect(groups.some((g) => g.code === OTHER_GROUP), zone.code).toBe(false);
+      expect(groups.reduce((n, g) => n + g.count, 0), zone.code).toBe(catalog.elements.length);
+      const drawn = (code: string) => groups.flatMap((g) => g.categories).find((c) => c.code === code)?.drawn;
+      expect(drawn('EDIFICIO'), zone.code).toEqual({ area: expect.any(Number) });
+      expect(drawn('ENTRADA'), zone.code).toEqual({ point: expect.any(Number) });
+      expect(new Set(catalog.paths.map((p) => p.pathType)).size).toBeGreaterThan(0);
+      expect(catalog.paths.every((p) => ['PEATONAL', 'VEHICULAR_INTERNO'].includes(p.pathType))).toBe(true);
+      // Todo lo importado es provisional: la leyenda debe decirlo
+      const summary = summarize(catalog);
+      expect(summary.unverified, zone.code).toBe(summary.records);
+
+      const labels = labelCandidates(catalog.elements);
+      unnamed += catalog.elements.filter((e) => e.name.startsWith('Edificio sin nombre en OSM')).length;
+      expect(labels.length, zone.code).toBeGreaterThan(0);
+      for (const label of labels) {
+        expect(label.text).not.toMatch(/sin nombre|(way|node|relation)\/\d+|Portón de acceso al predio/i);
+        for (const char of label.text) {
+          const code = char.codePointAt(0)!;
+          expect(GLYPH_RANGES.some(([a, b]) => code >= a && code <= b), `${label.text} U+${code.toString(16)}`).toBe(true);
+        }
+        const geometry = label.element.geometry!;
+        if (geometry.type !== 'Point' && geometry.type !== 'LineString') {
+          expect(insideZone(geometry, label.position), label.text).toBe(true);
+        }
+      }
+    }
+    expect(unnamed).toBe(88);
   });
 });

@@ -2,10 +2,12 @@
 import { ApiError, type ApiClient } from '../../../core/api_client';
 import type { CampusCatalog } from '../domain/catalog';
 import {
+  parseCategories,
   parseElements,
   parsePaths,
   parseSedes,
   parseZones,
+  type Category,
   type Parsed,
   type Sede,
   type Zone,
@@ -18,6 +20,7 @@ const PAGE_SIZE = 1000;
 export interface CampusApi {
   zones(signal?: AbortSignal): Promise<Parsed<Zone>>;
   sedes(signal?: AbortSignal): Promise<Sede[]>;
+  categories(signal?: AbortSignal): Promise<Category[]>;
   catalog(zone: Zone, signal?: AbortSignal): Promise<CampusCatalog>;
 }
 
@@ -56,6 +59,10 @@ export function createCampusApi(client: ApiClient): CampusApi {
     async sedes(signal) {
       const body = await client.getJson(`${BASE}sedes/`, { signal });
       return parseOrFail(() => parseSedes(body));
+    },
+    async categories(signal) {
+      const body = await client.getJson(`${BASE}categorias/`, { signal });
+      return parseOrFail(() => parseCategories(body));
     },
     async catalog(zone, signal) {
       const [elementPages, pathPages] = await Promise.all([

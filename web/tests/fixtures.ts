@@ -77,3 +77,15 @@ export function fakeFetch(routes: Record<string, unknown | (() => unknown)>) {
   }) as typeof fetch;
   return { impl, calls };
 }
+
+// Jerarquía con la forma de /api/infraestructura/categorias/ (lista no paginada)
+export const categoriesBody = () => [
+  { id: 1, code: 'EDIFICACION', name: 'Edificación', parent: null, geometry_kind: 'POLYGON' },
+  { id: 2, code: 'EDIFICIO', name: 'Edificio', parent: 'EDIFICACION', geometry_kind: 'POLYGON' },
+  { id: 3, code: 'BIBLIOTECA', name: 'Biblioteca', parent: 'EDIFICACION', geometry_kind: 'POINT' },
+  { id: 4, code: 'AULA', name: 'Aula', parent: 'EDIFICACION', geometry_kind: 'POINT' },
+  { id: 5, code: 'DEPORTE', name: 'Deporte', parent: null, geometry_kind: 'POLYGON' },
+  { id: 6, code: 'CAMPO_DEPORTIVO', name: 'Campo deportivo', parent: 'DEPORTE', geometry_kind: 'POLYGON' },
+  { id: 7, code: 'ACCESO', name: 'Acceso', parent: null, geometry_kind: 'POINT' },
+  { id: 8, code: 'ENTRADA', name: 'Entrada', parent: 'ACCESO', geometry_kind: 'POINT' },
+];

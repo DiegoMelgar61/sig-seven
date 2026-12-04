@@ -3,7 +3,8 @@ import { computed, ref, shallowRef } from 'vue';
 import { ApiError } from '../../../core/api_client';
 import type { CampusApi } from '../data/campus_api';
 import { summarize, type CampusCatalog } from '../domain/catalog';
-import type { Sede, Zone } from '../domain/models';
+import { buildCategoryIndex } from '../domain/classification';
+import type { Category, Sede, Zone } from '../domain/models';
 
 export type BootState = 'loading' | 'ready' | 'error';
 export type LoadProblem = 'network' | 'server' | 'geometry';
@@ -35,6 +36,9 @@ export function useCampusCatalog(api: CampusApi, url: UrlState) {
   const boot = ref<BootState>('loading');
   const zones = shallowRef<Zone[]>([]);
   const sedes = shallowRef<Sede[]>([]);
+  // Jerarquía de categorías: se pide una vez; sin ella todo cae en el grupo OTROS y el mapa sigue funcionando
+  const categories = shallowRef<Category[]>([]);
+  const index = computed(() => buildCategoryIndex(categories.value));
   // Último predio cargado correctamente: no se reemplaza hasta que llega uno completo
   const active = shallowRef<CampusCatalog | null>(null);
   const pending = ref<string | null>(null);
@@ -82,10 +86,18 @@ export function useCampusCatalog(api: CampusApi, url: UrlState) {
   async function start(): Promise<void> {
     boot.value = 'loading';
     try {
-      const [parsed, groups] = await Promise.all([api.zones(), api.sedes().catch(() => [])]);
+      const [parsed, groups, themes] = await Promise.all([
+        api.zones(),
+        api.sedes().catch(() => []),
+        api.categories().catch(() => {
+          console.warn('[campus] no se pudieron cargar las categorías; se agrupan como «Otras categorías»');
+          return [];
+        }),
+      ]);
       if (parsed.rejected > 0) console.warn(`[campus] ${parsed.rejected} zonas descartadas por formato inválido`);
       zones.value = parsed.items;
       sedes.value = groups;
+      categories.value = themes;
       boot.value = 'ready';
     } catch {
       boot.value = 'error';
@@ -107,7 +119,7 @@ export function useCampusCatalog(api: CampusApi, url: UrlState) {
     token += 1;
   }
 
-  return { boot, zones, sedes, active, pending, failure, unknownCode, summary, selectedCode, start, select, retry, dispose };
+  return { boot, zones, sedes, index, active, pending, failure, unknownCode, summary, selectedCode, start, select, retry, dispose };
 }
 
 export type CampusCatalogState = ReturnType<typeof useCampusCatalog>;

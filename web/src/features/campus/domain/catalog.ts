@@ -13,6 +13,8 @@ export interface CatalogSummary {
   elements: number;
   located: number;
   paths: number;
+  // Registros con procedencia: la zona, sus elementos y sus senderos
+  records: number;
   unverified: number;
   attributions: string[];
 }
@@ -24,6 +26,7 @@ export function summarize(catalog: CampusCatalog): CatalogSummary {
     elements: catalog.elements.length,
     located: catalog.elements.filter((e) => e.geometry !== null).length,
     paths: catalog.paths.length,
+    records: records.length,
     unverified: records.filter((r) => r.provenance.verificationStatus !== VERIFIED).length,
     attributions: [...attributions],
   };

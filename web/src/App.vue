@@ -1,13 +1,25 @@
 <script setup lang="ts">
-// Composición del visor: encabezado con selector, avisos de estado y mapa del predio activo.
+// Composición del visor: encabezado con selector, avisos de estado, panel de capas y mapa del predio activo.
 import { computed, onBeforeUnmount } from 'vue';
 import type { CampusCatalogState } from './features/campus/application/useCampusCatalog';
+import { useMapLayers } from './features/campus/application/useMapLayers';
+import { classify, countPathTypes } from './features/campus/domain/classification';
+import { legendFor } from './features/campus/domain/layer_filters';
 import CampusPicker from './features/campus/presentation/CampusPicker.vue';
+import LayerPanel from './features/campus/presentation/LayerPanel.vue';
 import CampusMap from './features/campus/presentation/map/CampusMap.vue';
+import { GROUP_ORDER } from './features/campus/presentation/map/layers';
 
 const props = defineProps<{ catalog: CampusCatalogState }>();
-const { boot, zones, sedes, active, pending, failure, unknownCode, summary, selectedCode, select, retry, dispose } =
+const { boot, zones, sedes, index, active, pending, failure, unknownCode, summary, selectedCode, select, retry, dispose } =
   props.catalog;
+const layers = useMapLayers();
+const visibility = layers.visibility;
+
+// Conteos del campus activo: dependen solo del catálogo, no de lo que esté oculto
+const groups = computed(() => (active.value ? classify(active.value.elements, index.value, GROUP_ORDER) : []));
+const pathTypes = computed(() => (active.value ? countPathTypes(active.value.paths) : []));
+const legend = computed(() => legendFor(groups.value, pathTypes.value, visibility.value));
 
 interface Notice {
   tone: 'error' | 'warning' | 'info';
@@ -81,42 +93,55 @@ onBeforeUnmount(dispose);
     </header>
 
     <main class="stage">
-      <div v-if="pending && active" class="loading-bar" aria-hidden="true"></div>
-      <div v-if="notices.length" class="notices">
-        <div v-for="notice in notices" :key="notice.text" class="notice" :class="notice.tone" :role="notice.tone === 'error' ? 'alert' : 'status'">
-          <span>{{ notice.text }}</span>
-          <button v-if="notice.retry" type="button" @click="retry">Reintentar</button>
+      <LayerPanel
+        v-if="active && summary"
+        :groups="groups"
+        :paths="pathTypes"
+        :visibility="visibility"
+        :legend="legend"
+        :unverified="summary.unverified"
+        :total="summary.records"
+        @toggle="layers.toggle"
+        @show-all="layers.showAll"
+      />
+      <div class="map-area">
+        <div v-if="pending && active" class="loading-bar" aria-hidden="true"></div>
+        <div v-if="notices.length" class="notices">
+          <div v-for="notice in notices" :key="notice.text" class="notice" :class="notice.tone" :role="notice.tone === 'error' ? 'alert' : 'status'">
+            <span>{{ notice.text }}</span>
+            <button v-if="notice.retry" type="button" @click="retry">Reintentar</button>
+          </div>
         </div>
+
+        <CampusMap v-if="active" :catalog="active" :index="index" :visibility="visibility" />
+
+        <section v-else class="placeholder">
+          <div class="card">
+            <template v-if="boot === 'loading'">
+              <span class="spinner" aria-hidden="true"></span>
+              <p>Cargando campus disponibles…</p>
+            </template>
+            <template v-else-if="boot === 'error'">
+              <h2>No se pudo conectar con SIG-SEVEN</h2>
+              <p>Compruebe la conexión e inténtelo de nuevo.</p>
+              <button type="button" @click="retry">Reintentar</button>
+            </template>
+            <template v-else-if="zones.length === 0">
+              <h2>No hay campus disponibles</h2>
+              <p>El servidor todavía no tiene predios registrados.</p>
+            </template>
+            <template v-else-if="pending">
+              <span class="spinner" aria-hidden="true"></span>
+              <p>Cargando {{ pendingName }}…</p>
+            </template>
+            <template v-else>
+              <h2>Elija un campus</h2>
+              <p>El mapa muestra únicamente la infraestructura del predio seleccionado.</p>
+              <CampusPicker input-id="campus-welcome" :zones="zones" :sedes="sedes" :model-value="selectedCode" @select="select" />
+            </template>
+          </div>
+        </section>
       </div>
-
-      <CampusMap v-if="active" :catalog="active" />
-
-      <section v-else class="placeholder">
-        <div class="card">
-          <template v-if="boot === 'loading'">
-            <span class="spinner" aria-hidden="true"></span>
-            <p>Cargando campus disponibles…</p>
-          </template>
-          <template v-else-if="boot === 'error'">
-            <h2>No se pudo conectar con SIG-SEVEN</h2>
-            <p>Compruebe la conexión e inténtelo de nuevo.</p>
-            <button type="button" @click="retry">Reintentar</button>
-          </template>
-          <template v-else-if="zones.length === 0">
-            <h2>No hay campus disponibles</h2>
-            <p>El servidor todavía no tiene predios registrados.</p>
-          </template>
-          <template v-else-if="pending">
-            <span class="spinner" aria-hidden="true"></span>
-            <p>Cargando {{ pendingName }}…</p>
-          </template>
-          <template v-else>
-            <h2>Elija un campus</h2>
-            <p>El mapa muestra únicamente la infraestructura del predio seleccionado.</p>
-            <CampusPicker input-id="campus-welcome" :zones="zones" :sedes="sedes" :model-value="selectedCode" @select="select" />
-          </template>
-        </div>
-      </section>
     </main>
   </div>
 </template>
@@ -239,8 +264,14 @@ h1 {
 }
 .stage {
   position: relative;
+  display: flex;
   flex: 1;
   min-height: 0;
+}
+.map-area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
 }
 .loading-bar {
   position: absolute;

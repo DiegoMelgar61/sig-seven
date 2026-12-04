@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseElements, parseGeometry, parsePaths, parseSedes, parseZones } from '../../../../src/features/campus/domain/models';
-import { elementFeature, MOD_EAST, MOD_WEST, page, pathFeature, point, polygon, square, zoneFeature, zonesBody } from '../../../fixtures';
+import { parseCategories, parseElements, parseGeometry, parsePaths, parseSedes, parseZones } from '../../../../src/features/campus/domain/models';
+import { categoriesBody, elementFeature, MOD_EAST, MOD_WEST, page, pathFeature, point, polygon, square, zoneFeature, zonesBody } from '../../../fixtures';
 
 describe('parseGeometry', () => {
   it('acepta Point, LineString, Polygon, MultiPolygon y null', () => {
@@ -72,6 +72,20 @@ describe('parseo de colecciones', () => {
     expect(() => parseZones({ results: [] })).toThrow();
     expect(() => parseElements([])).toThrow();
     expect(() => parseSedes({})).toThrow();
+  });
+
+  it('categorías: padre por código, raíces con parent null y entradas sin código descartadas', () => {
+    const list = parseCategories([...categoriesBody(), { name: 'sin código' }, 'x']);
+    expect(list).toHaveLength(categoriesBody().length);
+    expect(list[0]).toEqual({ code: 'EDIFICACION', name: 'Edificación', parent: null, geometryKind: 'POLYGON' });
+    expect(() => parseCategories({})).toThrow();
+  });
+
+  it('elementos: superficie numérica o null', () => {
+    const { items } = parseElements(
+      page([elementFeature(1, 'MOD', polygon(), { area_m2: 1234.5 }), elementFeature(2, 'MOD', point(), { area_m2: null })]),
+    );
+    expect(items.map((e) => e.areaM2)).toEqual([1234.5, null]);
   });
 
   it('sedes agrupan códigos de zona', () => {

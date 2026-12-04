@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Único componente que carga maplibre-gl: dibuja el predio activo, su máscara y aplica el encuadre y los límites.
+// La visibilidad temática se aplica con setFilter: no recrea el mapa ni vuelve a cargar los datos.
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Map as MapLibreMap, NavigationControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 // MapLibre busca su worker junto a su propio módulo; Vite lo reempaqueta, así que se publica el worker como
@@ -8,10 +9,12 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { geometryBounds, MAX_ZOOM, type BBox } from '../../domain/bounds';
 import { summarize, type CampusCatalog } from '../../domain/catalog';
+import type { CategoryIndex } from '../../domain/classification';
+import type { LayerVisibility } from '../../domain/layer_filters';
 import { frameCampus, refreshLimits, type CameraTarget } from './camera';
-import { baseStyle, sourceData, SOURCES } from './layers';
+import { baseStyle, layerFilters, sourceData, SOURCES } from './layers';
 
-const props = defineProps<{ catalog: CampusCatalog }>();
+const props = defineProps<{ catalog: CampusCatalog; index: CategoryIndex; visibility: LayerVisibility }>();
 
 type MapState = 'starting' | 'ready' | 'unsupported' | 'failed';
 const state = ref<MapState>('starting');
@@ -41,12 +44,17 @@ function frame(): void {
   framePending = !frameCampus(camera(), bbox);
 }
 
-function render(catalog: CampusCatalog): void {
+function render(): void {
   if (!map || state.value !== 'ready') return;
-  const data = sourceData(catalog);
+  const data = sourceData(props.catalog, props.index);
   for (const id of SOURCES) map.getSource<GeoJSONSource>(id)?.setData(data[id]);
-  bbox = geometryBounds(catalog.zone.geometry);
+  bbox = geometryBounds(props.catalog.zone.geometry);
   frame();
+}
+
+function applyVisibility(): void {
+  if (!map || state.value !== 'ready') return;
+  for (const [id, filter] of Object.entries(layerFilters(props.visibility))) map.setFilter(id, filter);
 }
 
 function onResize(): void {
@@ -84,7 +92,8 @@ onMounted(() => {
   map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
   map.on('load', () => {
     state.value = 'ready';
-    render(props.catalog);
+    applyVisibility();
+    render();
   });
   map.on('webglcontextlost', () => {
     state.value = 'failed';
@@ -95,7 +104,8 @@ onMounted(() => {
   observer.observe(container.value);
 });
 
-watch(() => props.catalog, render);
+watch([() => props.catalog, () => props.index], render);
+watch(() => props.visibility, applyVisibility);
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(frameRequest);

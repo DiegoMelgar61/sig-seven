@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import App from '../src/App.vue';
 import { ApiError } from '../src/core/api_client';
 import { useCampusCatalog } from '../src/features/campus/application/useCampusCatalog';
@@ -9,22 +9,40 @@ import { parseElements, parseZones } from '../src/features/campus/domain/models'
 import { elementFeature, page, polygon, zoneFeature, zonesBody } from './fixtures';
 
 const ZONES = parseZones(zonesBody(zoneFeature(1, 'CAM'), zoneFeature(2, 'MOD'))).items;
+const CATEGORIES = [
+  { code: 'EDIFICACION', name: 'Edificación', parent: null, geometryKind: 'POLYGON' },
+  { code: 'EDIFICIO', name: 'Edificio', parent: 'EDIFICACION', geometryKind: 'POLYGON' },
+];
 const ELEMENTS = parseElements(page([elementFeature(1, 'CAM', polygon()), elementFeature(2, 'CAM', null)])).items;
 
-function build(options: { url?: string | null; catalog?: (code: string) => Promise<CampusCatalog>; zones?: () => Promise<unknown> } = {}) {
+function build(options: { url?: string | null; catalog?: (code: string) => Promise<CampusCatalog>; zones?: () => Promise<unknown>; categoriesFail?: boolean } = {}) {
+  const requested: string[] = [];
   const api: CampusApi = {
     zones: (options.zones ?? (async () => ({ items: ZONES, rejected: 0 }))) as CampusApi['zones'],
     sedes: async () => [{ code: 'SCZ', name: 'Santa Cruz de la Sierra', zones: ['CAM', 'MOD'] }],
-    catalog: (zone) =>
-      options.catalog ? options.catalog(zone.code) : Promise.resolve({ zone, elements: ELEMENTS, paths: [], rejected: 0 }),
+    categories: async () => {
+      if (options.categoriesFail) throw new ApiError('http', 'x', 500);
+      return CATEGORIES;
+    },
+    catalog: (zone) => {
+      requested.push(zone.code);
+      return options.catalog ? options.catalog(zone.code) : Promise.resolve({ zone, elements: ELEMENTS, paths: [], rejected: 0 });
+    },
   };
   const catalog = useCampusCatalog(api, { read: () => options.url ?? null, write: () => {} });
   // El mapa real necesita WebGL: aquí se reemplaza por un doble que muestra el predio recibido
   const wrapper = mount(App, {
     props: { catalog },
-    global: { stubs: { CampusMap: { props: ['catalog'], template: '<div class="map-stub">{{ catalog.zone.code }}</div>' } } },
+    global: {
+      stubs: {
+        CampusMap: {
+          props: ['catalog', 'index', 'visibility'],
+          template: '<div class="map-stub" :data-hidden="[...visibility.hiddenGroups].join()">{{ catalog.zone.code }}</div>',
+        },
+      },
+    },
   });
-  return { wrapper, catalog };
+  return { wrapper, catalog, requested };
 }
 
 describe('App', () => {
@@ -107,5 +125,31 @@ describe('App', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('El campus «XYZ» no existe');
     expect(wrapper.find('.map-stub').exists()).toBe(false);
+  });
+
+  it('panel de capas: ocultar un grupo no recarga el catálogo y se conserva al cambiar de campus', async () => {
+    const { wrapper, catalog, requested } = build({ url: 'CAM' });
+    await catalog.start();
+    await flushPromises();
+    expect(wrapper.find('.layer-panel [data-group="EDIFICACION"]').text()).toContain('Edificación');
+    await wrapper.find('.layer-panel [data-group="EDIFICACION"] input').trigger('change');
+    expect(wrapper.find('.map-stub').attributes('data-hidden')).toBe('EDIFICACION');
+    expect(requested).toEqual(['CAM']);
+    expect(wrapper.find('.legend [data-group]').exists()).toBe(false);
+    await wrapper.find('#campus-header').setValue('MOD');
+    await flushPromises();
+    expect(wrapper.find('.map-stub').text()).toBe('MOD');
+    expect(wrapper.find('.map-stub').attributes('data-hidden')).toBe('EDIFICACION');
+  });
+
+  it('sin categorías del servidor el visor sigue funcionando con el grupo genérico', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { wrapper, catalog } = build({ url: 'CAM', categoriesFail: true });
+    await catalog.start();
+    await flushPromises();
+    expect(wrapper.find('.map-stub').text()).toBe('CAM');
+    expect(wrapper.find('.layer-panel [data-group="OTROS"]').text()).toContain('Otras categorías');
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

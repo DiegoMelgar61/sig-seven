@@ -42,6 +42,8 @@ export interface SpatialElement {
   zone: string;
   category: string;
   categoryName: string;
+  // Superficie informada por el backend; null si no aplica o no se midió
+  areaM2: number | null;
   // null = pendiente de levantamiento: no se dibuja, pero sigue en el catálogo
   geometry: Geometry | null;
   provenance: Provenance;
@@ -54,6 +56,14 @@ export interface CampusPath {
   name: string;
   geometry: LineStringGeometry;
   provenance: Provenance;
+}
+
+// Categoría jerárquica del catálogo (GET /api/infraestructura/categorias/); parent es el código del padre
+export interface Category {
+  code: string;
+  name: string;
+  parent: string | null;
+  geometryKind: string;
 }
 
 export const VERIFIED = 'VERIFICADO';
@@ -199,6 +209,16 @@ export function parseSedes(value: unknown): Sede[] {
   }));
 }
 
+// Lista no paginada; se descartan las entradas sin código
+export function parseCategories(value: unknown): Category[] {
+  if (!Array.isArray(value)) throw new TypeError('Se esperaba una lista de categorías.');
+  return value.filter(isObject).flatMap((item) => {
+    const code = text(item.code);
+    if (!code) return [];
+    return [{ code, name: text(item.name) || code, parent: text(item.parent) || null, geometryKind: text(item.geometry_kind) }];
+  });
+}
+
 export function parseElements(collection: unknown): Parsed<SpatialElement> {
   return parseAll(collection, (feature, props) => {
     const geometry = parseGeometry(feature.geometry);
@@ -210,6 +230,7 @@ export function parseElements(collection: unknown): Parsed<SpatialElement> {
       zone: text(props.zone),
       category: text(props.category),
       categoryName: text(props.category_name),
+      areaM2: finite(props.area_m2) ? props.area_m2 : null,
       geometry,
       provenance: provenance(props),
     };

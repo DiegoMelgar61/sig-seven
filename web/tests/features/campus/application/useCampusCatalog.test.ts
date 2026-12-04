@@ -22,6 +22,7 @@ function setup(codes: string[], initialUrl: string | null = null, options: { zon
       return { items: zones, rejected: 0 };
     },
     sedes: async () => [],
+    categories: async () => [],
     catalog: (zone, signal) =>
       new Promise((resolve, reject) => requests.push({ zone: zone.code, signal, resolve, reject })),
   };

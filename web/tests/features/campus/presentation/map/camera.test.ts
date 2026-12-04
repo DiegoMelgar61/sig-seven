@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { geometryBounds, type BBox } from '../../../../../src/features/campus/domain/bounds';
 import { frameCampus, refreshLimits, type CameraTarget } from '../../../../../src/features/campus/presentation/map/camera';
 import { sourceData } from '../../../../../src/features/campus/presentation/map/layers';
+import { buildCategoryIndex } from '../../../../../src/features/campus/domain/classification';
 import { parseElements, parsePaths, parseZones } from '../../../../../src/features/campus/domain/models';
 import { elementFeature, MOD_EAST, MOD_WEST, page, pathFeature, point, polygon, square, zoneFeature, zonesBody } from '../../../../fixtures';
 
@@ -57,7 +58,7 @@ describe('sourceData', () => {
       ]),
     ).items;
     const paths = parsePaths(page([pathFeature(10, 'MOD')])).items;
-    const data = sourceData({ zone, elements, paths, rejected: 0 });
+    const data = sourceData({ zone, elements, paths, rejected: 0 }, buildCategoryIndex([]));
     expect(data['element-areas'].features.map((f) => f.id)).toEqual([1, 4]);
     expect(data['element-points'].features.map((f) => f.id)).toEqual([2]);
     expect(data['element-lines'].features.map((f) => f.id)).toEqual([5]);
