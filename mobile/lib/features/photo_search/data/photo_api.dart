@@ -17,6 +17,12 @@ class PhotoApi {
       http.MultipartFile.fromBytes('photo', bytes, filename: 'photo'),
       abortTrigger: abort,
     );
-    return PhotoResult.fromJson(data as Map<String, dynamic>);
+    try {
+      return PhotoResult.fromJson(data as Map<String, dynamic>);
+    } on FormatException {
+      throw const ApiException(
+        'El análisis devolvió una respuesta que no se pudo interpretar. Inténtalo de nuevo.',
+      );
+    }
   }
 }

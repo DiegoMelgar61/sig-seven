@@ -136,12 +136,17 @@ void main() {
     addTearDown(controller.dispose);
     addTearDown(campus.dispose);
     await tester.runAsync(campus.load);
+    campus.selectZone('MOD');
     await tester.pumpWidget(
       MaterialApp(
         home: CampusMapScreen(
           controller: campus,
           showTiles: false,
-          photoSearchBuilder: (_) => PhotoSearchScreen(controller: controller),
+          photoSearchBuilder: (_, active, zoneName) => PhotoSearchScreen(
+            controller: controller,
+            activeZoneCode: active,
+            zoneNameOf: zoneName,
+          ),
         ),
       ),
     );
@@ -163,6 +168,124 @@ void main() {
     await tester.pumpAndSettle();
     expect(campus.selection, same(campus.catalog.elementById(243)));
     expect(find.text('Edificio de prueba'), findsOneWidget);
+  });
+
+  testWidgets(
+    'un candidato de otro campus ofrece cambiar de campus y no se dibuja en el activo',
+    (tester) async {
+      final fixture = devLikeServer()
+        ..routes['/api/infraestructura/elementos/'] = geoPage([
+          elementFeature(243, 'Edificio de prueba', geometry: _point),
+        ]);
+      final campus = CampusController(fixture.api);
+      final controller = PhotoSearchController(
+        pickPhoto: () async => _image,
+        analyzePhoto: (_, _) async => PhotoResult.fromJson(_response('MATCH')),
+      );
+      addTearDown(controller.dispose);
+      addTearDown(campus.dispose);
+      await tester.runAsync(campus.load);
+      campus.selectZone('CAM');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CampusMapScreen(
+            controller: campus,
+            showTiles: false,
+            photoSearchBuilder: (_, active, zoneName) => PhotoSearchScreen(
+              controller: controller,
+              activeZoneCode: active,
+              zoneNameOf: zoneName,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Buscar por foto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Elegir fotografía'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Analizar fotografía'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Edificio · Zona MOD'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Cambiar a Zona MOD y ver'),
+        100,
+      );
+      expect(find.text('Ver en el mapa'), findsNothing);
+      expect(campus.activeZoneCode, 'CAM'); // nada cambia hasta que se confirma
+      await tester.tap(find.text('Cambiar a Zona MOD y ver'));
+      await tester.pumpAndSettle();
+      expect(campus.activeZoneCode, 'MOD');
+      expect(campus.selection, same(campus.catalog.elementById(243)));
+      expect(campus.view.elements.map((e) => e.zone).toSet(), {'MOD'});
+    },
+  );
+
+  test('un estado desconocido del backend no lanza ArgumentError', () {
+    expect(
+      () => PhotoResult.fromJson(_response('NUEVO_ESTADO')),
+      throwsA(isA<FormatException>()),
+    );
+    expect(
+      () => PhotoResult.fromJson({..._response('MATCH'), 'status': null}),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test(
+    'un estado desconocido se muestra como fallo de análisis amable',
+    () async {
+      final api = PhotoApi(
+        ApiClient(
+          baseUrl: 'https://test',
+          client: MockClient(
+            (request) async => http.Response(
+              jsonEncode(_response('NUEVO_ESTADO')),
+              200,
+              headers: {'content-type': 'application/json'},
+            ),
+          ),
+        ),
+      );
+      final controller = PhotoSearchController(
+        pickPhoto: () async => _image,
+        analyzePhoto: api.analyze,
+      );
+      addTearDown(controller.dispose);
+      await controller.select();
+      await controller.analyze();
+      expect(controller.analysisFailed, isTrue);
+      expect(controller.result, isNull);
+      expect(controller.error, contains('no se pudo interpretar'));
+    },
+  );
+
+  testWidgets('un candidato sin nombre propio usa un rótulo neutro', (
+    tester,
+  ) async {
+    final controller = PhotoSearchController(
+      pickPhoto: () async => _image,
+      analyzePhoto: (_, _) async => PhotoResult.fromJson({
+        ..._response('MATCH'),
+        'candidates': [
+          {
+            ...(_response('MATCH')['candidates'] as List).single
+                as Map<String, dynamic>,
+            'name': 'way/123456',
+          },
+        ],
+      }),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(home: PhotoSearchScreen(controller: controller)),
+    );
+    await tester.tap(find.text('Elegir fotografía'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Analizar fotografía'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edificio sin nombre · E-243'), findsOneWidget);
+    expect(find.textContaining('way/123456'), findsNothing);
   });
 
   testWidgets('muestra error de red, abstención y alternativa sin ubicación', (

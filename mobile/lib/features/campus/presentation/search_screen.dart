@@ -49,7 +49,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _results() {
-    final catalog = widget.controller.catalog;
+    final catalog = widget.controller.view;
     final results = search(
       catalog,
       _query,
@@ -88,6 +88,8 @@ class _SearchScreenState extends State<SearchScreen> {
               ? EmptyMessage(
                   _kinds.isEmpty
                       ? 'Elegí al menos un tipo de resultado.'
+                      : widget.controller.activeZoneCode == null
+                      ? 'Elija un campus en el mapa para buscar en él.'
                       : _query.isEmpty
                       ? 'No hay registros cargados.'
                       : 'Sin resultados para «$_query».',
@@ -103,7 +105,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _tile(SearchResult r) {
-    final catalog = widget.controller.catalog;
+    final catalog = widget.controller.view;
     return ListTile(
       leading: Icon(_kindIcons[r.kind]),
       title: Text(r.title),

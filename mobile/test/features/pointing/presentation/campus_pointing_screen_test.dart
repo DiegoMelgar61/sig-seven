@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:apunta_descubre/features/campus/domain/catalog.dart';
 import 'package:apunta_descubre/features/campus/domain/geometry.dart';
 import 'package:apunta_descubre/features/campus/domain/models.dart';
+import 'package:apunta_descubre/features/campus/presentation/info_panel.dart';
 import 'package:apunta_descubre/features/pointing/data/device_sensors.dart';
 import 'package:apunta_descubre/features/pointing/domain/sensor_readings.dart';
 import 'package:apunta_descubre/features/pointing/presentation/campus_pointing_screen.dart';
@@ -29,8 +31,11 @@ class _PendingPermission extends FakeSensors {
 Future<List<SpatialElement?>> open(
   WidgetTester tester,
   FakeSensors sensors,
-  List<SpatialElement> elements,
-) async {
+  List<SpatialElement> elements, {
+  CampusCatalog Function()? catalog,
+  Zone? Function()? zone,
+  Listenable? changes,
+}) async {
   final popped = <SpatialElement?>[];
   await tester.pumpWidget(
     MaterialApp(
@@ -39,8 +44,13 @@ Future<List<SpatialElement?>> open(
           onPressed: () async => popped.add(
             await Navigator.of(context).push<SpatialElement>(
               MaterialPageRoute(
-                builder: (_) =>
-                    CampusPointingScreen(elements: elements, sensors: sensors),
+                builder: (_) => CampusPointingScreen(
+                  catalog: catalog ?? () => CampusCatalog(elements: elements),
+                  zone: zone ?? () => testZone(),
+                  changes: changes,
+                  infoBuilder: testInfoBuilder,
+                  sensors: sensors,
+                ),
               ),
             ),
           ),
@@ -100,10 +110,13 @@ void main() {
     await read(tester, sensors);
     expect(find.text('Estás apuntando a'), findsOneWidget);
     expect(find.text('Módulo 236'), findsOneWidget);
-    expect(find.text('Edificio · ≈ 30 m'), findsOneWidget);
+    expect(find.text('Edificio · E1 · ≈ 30 m'), findsOneWidget);
+    expect(find.text('En la línea de apuntado'), findsOneWidget);
     expect(find.text('Dato importado, sin verificar en campo'), findsOneWidget);
     expect(find.textContaining('norte magnético'), findsOneWidget);
-    await tester.tap(find.text('Ver ficha'));
+    await tester.tap(find.text('Ver información'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver en el mapa'));
     await tester.pumpAndSettle();
     expect(popped.single!.id, 1);
     // Al salir del modo se liberan GPS y brújula
@@ -117,10 +130,13 @@ void main() {
       element(2, pointAt(95), name: 'Aula B'),
     ]);
     await read(tester, sensors, heading: 90);
-    expect(find.text('Hay varios elementos en esa dirección'), findsOneWidget);
+    expect(
+      find.text('Varios candidatos posibles: elija el correcto'),
+      findsOneWidget,
+    );
     expect(find.text('Aula A'), findsOneWidget);
     expect(find.text('Aula B'), findsOneWidget);
-    expect(find.text('Ver ficha'), findsNWidgets(2));
+    expect(find.text('Ver información'), findsNWidgets(2));
   });
 
   testWidgets('sin elementos en la dirección lo dice', (tester) async {
@@ -203,4 +219,152 @@ void main() {
     // La identificación anterior no se reutiliza
     expect(find.text('Módulo 236'), findsNothing);
   });
+
+  testWidgets(
+    'la ficha muestra exactamente el elemento apuntado y se cierra sin salir',
+    (tester) async {
+      final sensors = FakeSensors();
+      final popped = await open(tester, sensors, [
+        building,
+        element(2, box(-10, 80, 10, 90), name: 'Detrás'),
+      ]);
+      await read(tester, sensors);
+      await tester.tap(find.text('Ver información').first);
+      await tester.pumpAndSettle();
+      final panel = tester.widget<InfoPanel>(find.byType(InfoPanel));
+      expect(panel.item, isA<SpatialElement>());
+      expect((panel.item as SpatialElement).id, 1);
+      expect((panel.item as SpatialElement).code, 'E1');
+      // Cerrar vuelve al apuntado, que sigue activo
+      await tester.tap(find.byTooltip('Cerrar'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InfoPanel), findsNothing);
+      expect(find.text('Estás apuntando a'), findsOneWidget);
+      expect(popped, isEmpty);
+      expect(sensors.gps.hasListener && sensors.compass.hasListener, isTrue);
+    },
+  );
+
+  testWidgets(
+    'si el elemento ya no existe en el catálogo no abre una ficha vieja',
+    (tester) async {
+      final sensors = FakeSensors();
+      var elements = [building];
+      await open(
+        tester,
+        sensors,
+        elements,
+        catalog: () => CampusCatalog(elements: elements),
+      );
+      await read(tester, sensors);
+      // El catálogo cambia sin avisar a la pantalla (carrera con la recarga)
+      elements = [];
+      await tester.tap(find.text('Ver información'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InfoPanel), findsNothing);
+      expect(
+        find.text('El elemento ya no existe en el catálogo actualizado.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'una recarga que quita el elemento actualiza la pantalla sin red',
+    (tester) async {
+      final sensors = FakeSensors();
+      final changes = ChangeNotifier();
+      var elements = [building];
+      await open(
+        tester,
+        sensors,
+        elements,
+        catalog: () => CampusCatalog(elements: elements),
+        changes: changes,
+      );
+      await read(tester, sensors);
+      expect(find.text('Módulo 236'), findsOneWidget);
+      elements = [];
+      // ignore: invalid_use_of_protected_member
+      changes.notifyListeners();
+      await tester.pump();
+      expect(find.text('Módulo 236'), findsNothing);
+      expect(
+        find.textContaining('No hay infraestructura cartografiada'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('sin campus activo pide elegir uno y vuelve al mapa', (
+    tester,
+  ) async {
+    final sensors = FakeSensors();
+    final popped = await open(tester, sensors, [building], zone: () => null);
+    expect(find.textContaining('Seleccione un campus'), findsOneWidget);
+    expect(sensors.requests, 0);
+    await tester.tap(find.text('Ver mapa'));
+    await tester.pumpAndSettle();
+    expect(popped, [null]);
+  });
+
+  testWidgets(
+    'fuera del alcance útil explica la distancia y no muestra candidatos',
+    (tester) async {
+      final sensors = FakeSensors();
+      await open(tester, sensors, [
+        building,
+      ], zone: () => testZone(centerEast: 1000, halfSideM: 100));
+      await read(tester, sensors);
+      expect(
+        find.textContaining(
+          'Estás fuera del rango útil del campus seleccionado (a 90',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Acércate a menos de 150 m'), findsOneWidget);
+      expect(find.text('Ver mapa'), findsOneWidget);
+      expect(find.text('Reintentar'), findsOneWidget);
+      expect(find.text('Módulo 236'), findsNothing);
+    },
+  );
+
+  testWidgets('junto al campus muestra el aviso y sigue identificando', (
+    tester,
+  ) async {
+    final sensors = FakeSensors();
+    await open(tester, sensors, [
+      building,
+    ], zone: () => testZone(centerEast: 220, halfSideM: 100));
+    await read(tester, sensors);
+    expect(find.textContaining('Estás junto al campus (a 12'), findsOneWidget);
+    expect(find.text('Módulo 236'), findsOneWidget);
+  });
+
+  testWidgets('un elemento sin nombre propio se muestra con rótulo neutro', (
+    tester,
+  ) async {
+    final sensors = FakeSensors();
+    await open(tester, sensors, [
+      element(5, box(-10, 30, 10, 40), name: 'way/9988'),
+    ]);
+    await read(tester, sensors);
+    expect(find.text('Edificio sin nombre · E5'), findsOneWidget);
+    expect(find.textContaining('way/'), findsNothing);
+  });
+
+  testWidgets(
+    'salir del apuntado con la ficha abierta no deja sensores activos',
+    (tester) async {
+      final sensors = FakeSensors();
+      await open(tester, sensors, [building]);
+      await read(tester, sensors);
+      await tester.tap(find.text('Ver información'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver en el mapa'));
+      await tester.pumpAndSettle();
+      expect(sensors.gps.hasListener || sensors.compass.hasListener, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

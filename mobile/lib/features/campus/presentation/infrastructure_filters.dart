@@ -60,38 +60,20 @@ class _InfrastructureFiltersState extends State<InfrastructureFilters> {
           ),
           onChanged: controller.setElementQuery,
         ),
-        Row(
-          children: [
-            Expanded(
-              child: _menu(
-                key: const ValueKey('infrastructure-zone'),
-                selected: controller.elementZone,
-                choices: [
-                  (null, 'Todas las zonas'),
-                  for (final z in catalog.zones) (z.code, z.name),
-                ],
-                onChanged: controller.setElementZone,
+        _menu(
+          key: const ValueKey('infrastructure-category'),
+          selected: controller.elementCategory,
+          choices: [
+            (null, 'Todas las categorías'),
+            for (final c in catalog.categories)
+              (
+                c.code,
+                c.parent == null
+                    ? c.name
+                    : '${c.name} · ${catalog.categoryName(c.parent!)}',
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _menu(
-                key: const ValueKey('infrastructure-category'),
-                selected: controller.elementCategory,
-                choices: [
-                  (null, 'Todas las categorías'),
-                  for (final c in catalog.categories)
-                    (
-                      c.code,
-                      c.parent == null
-                          ? c.name
-                          : '${c.name} · ${catalog.categoryName(c.parent!)}',
-                    ),
-                ],
-                onChanged: controller.setElementCategory,
-              ),
-            ),
           ],
+          onChanged: controller.setElementCategory,
         ),
         if (controller.hasElementFilters)
           TextButton(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../domain/catalog.dart';
+import '../domain/labels.dart';
 import '../domain/models.dart';
 import 'attribute_format.dart';
 
@@ -55,6 +56,12 @@ class InfoPanel extends StatelessWidget {
               ),
           ],
         ),
+        // El aviso de dato no verificado va arriba para que se vea antes que los atributos
+        if (provenance != null && !provenance.verified)
+          _Notice(
+            icon: Icons.info_outline,
+            text: verificationLabel(provenance.verificationStatus),
+          ),
         if (!located)
           const _Notice(
             icon: Icons.location_off_outlined,
@@ -64,11 +71,6 @@ class InfoPanel extends StatelessWidget {
         for (final (label, value) in rows)
           if (value.isNotEmpty) _Row(label, value),
         if (provenance != null) ...[
-          if (!provenance.verified)
-            _Notice(
-              icon: Icons.info_outline,
-              text: verificationLabel(provenance.verificationStatus),
-            ),
           if (provenance.attribution.isNotEmpty)
             _Row('Fuente', '${provenance.source} · ${provenance.attribution}')
           else if (provenance.source.isNotEmpty)
@@ -85,6 +87,12 @@ class InfoPanel extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  /// «Nombre (código)»; si la zona no está en el catálogo se muestra solo el código.
+  String _campusLabel(String code) {
+    final zone = catalog.zoneByCode(code);
+    return zone == null ? code : '${zone.name} ($code)';
   }
 
   (String, String, List<(String, String)>, Provenance?, bool) _describe() {
@@ -128,18 +136,22 @@ class InfoPanel extends StatelessWidget {
         true,
       ),
       SpatialElement e => (
-        e.name,
+        displayName(e, e.categoryName),
         e.categoryName.isEmpty ? 'Infraestructura' : e.categoryName,
         [
+          if (isUnnamed(e.name)) ('Nombre registrado', 'pendiente'),
           ('Código', e.code),
-          ('Zona', e.zone),
+          ('Campus', _campusLabel(e.zone)),
           ('Piso', e.floor),
           ('Geometría', elementGeometryLabel(e)),
           ('Superficie', elementAreaLabel(e)),
           ('Dentro de', e.parent ?? ''),
           (
             'Accesos registrados',
-            catalog.entrancesOf(e).map((a) => a.name).join(', '),
+            catalog
+                .entrancesOf(e)
+                .map((a) => displayName(a, a.categoryName))
+                .join(', '),
           ),
           ('Fecha de captura', e.capturedAt?.split('T').first ?? ''),
           ('Descripción y captura', e.notes),
@@ -163,7 +175,7 @@ class InfoPanel extends StatelessWidget {
             'Ubicaciones',
             catalog
                 .locatedElementsOf(u)
-                .map((e) => '${e.name} (${e.zone})')
+                .map((e) => '${displayName(e, e.categoryName)} (${e.zone})')
                 .join(', '),
           ),
         ],
@@ -174,7 +186,12 @@ class InfoPanel extends StatelessWidget {
         s.categoryName,
         'Servicio',
         [
-          ('Ubicado en', serviceElement?.name ?? s.element),
+          (
+            'Ubicado en',
+            serviceElement == null
+                ? s.element
+                : displayName(serviceElement, serviceElement.categoryName),
+          ),
           ('Código del elemento', serviceElement?.code ?? ''),
           (
             'Geometría del elemento',

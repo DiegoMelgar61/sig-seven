@@ -46,8 +46,17 @@ class PhotoResult {
 
   const PhotoResult(this.status, this.candidates, this.warnings);
 
+  /// Un estado desconocido del backend es un fallo de análisis, no un cierre de la app.
+  static PhotoStatus _parseStatus(Object? raw) {
+    final name = raw is String ? raw.toLowerCase() : '';
+    for (final status in PhotoStatus.values) {
+      if (status.name == name) return status;
+    }
+    throw FormatException('Estado de análisis desconocido: $raw');
+  }
+
   factory PhotoResult.fromJson(Map<String, dynamic> data) => PhotoResult(
-    PhotoStatus.values.byName((data['status'] as String).toLowerCase()),
+    _parseStatus(data['status']),
     (data['candidates'] as List)
         .map((item) => PhotoCandidate.fromJson(item as Map<String, dynamic>))
         .toList(),

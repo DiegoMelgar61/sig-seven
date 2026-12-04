@@ -36,6 +36,10 @@ void main() {
     );
     expect(controller.catalog.elements, isNotEmpty);
     expect(controller.catalog.paths, isNotEmpty);
+    final module = controller.catalog.elements.singleWhere(
+      (element) => element.code == 'OSM-W250729567',
+    );
+    controller.selectZone(module.zone);
     await tester.pumpWidget(
       MaterialApp(
         home: CampusMapScreen(
@@ -54,12 +58,12 @@ void main() {
     final paths = tester
         .widgetList<PolylineLayer<Object>>(find.byType(PolylineLayer<Object>))
         .expand((layer) => layer.polylines);
-    expect(paths.length, controller.catalog.paths.length);
-
-    final module = controller.catalog.elements.singleWhere(
-      (element) => element.code == 'OSM-W250729567',
+    // Solo los senderos peatonales del campus activo (las vías internas empiezan apagadas)
+    expect(
+      paths.length,
+      controller.view.paths.where((p) => p.kind == PathKind.pedestrian).length,
     );
-    controller.setElementZone(module.zone);
+
     controller.setElementCategory(module.category);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Listado de infraestructura'));
@@ -94,7 +98,7 @@ void main() {
     expect(controller.selection, same(refreshed));
     expect(controller.elementQuery, module.code);
     expect(controller.elementCategory, module.category);
-    expect(controller.elementZone, module.zone);
+    expect(controller.activeZoneCode, module.zone);
     expect(tester.takeException(), isNull);
   }, skip: _devApi.isEmpty);
 }

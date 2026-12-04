@@ -8,8 +8,11 @@ import '../../photo_search/domain/photo_result.dart';
 import '../application/campus_controller.dart';
 import '../application/route_controller.dart';
 import '../data/campus_api.dart';
+import '../domain/catalog.dart';
 import '../domain/geometry.dart';
+import '../domain/labels.dart';
 import '../domain/models.dart';
+import '../domain/zone_proximity.dart';
 import 'campus_actions.dart';
 import 'info_panel.dart';
 import 'infrastructure_list_screen.dart';
@@ -18,11 +21,30 @@ import 'map_style.dart';
 import 'route_panel.dart';
 import 'search_screen.dart';
 
-/// Vista previa a la carga, entre Módulos y Campo Universitario; luego se encuadran ambas zonas.
+/// Pantalla de apuntado: aviso de cambios, catálogo del campus activo y campus activo (ambos leídos al momento).
+typedef PointingBuilder =
+    Widget Function(
+      BuildContext context,
+      Listenable changes,
+      CampusCatalog Function() catalog,
+      Zone? Function() zone,
+    );
+
+/// Vista previa de la ciudad mientras no hay datos; luego se encuadran las zonas del catálogo.
 const _initialCenter = LatLng(-17.7765, -63.1945);
 const _initialZoom = 15.0;
-const _initialZones = {'MOD', 'CAM'};
 const _maxFitZoom = 18.0;
+
+/// Margen (≈1,5 km) alrededor del campus activo para ver sus accesos sin recorrer la ciudad.
+const _campusPaddingDeg = 0.015;
+
+/// Pantalla de búsqueda por foto; recibe el campus activo para ofrecer cambiar de campus.
+typedef PhotoSearchBuilder =
+    Widget Function(
+      BuildContext context,
+      String? activeZoneCode,
+      String? Function(String code) zoneNameOf,
+    );
 
 /// Mapa universitario principal: zonas, senderos e infraestructura de la API.
 class CampusMapScreen extends StatefulWidget {
@@ -34,8 +56,8 @@ class CampusMapScreen extends StatefulWidget {
 
   /// Las pruebas lo desactivan para no descargar teselas.
   final bool showTiles;
-  final WidgetBuilder? photoSearchBuilder;
-  final Widget Function(BuildContext, List<SpatialElement>)? pointingBuilder;
+  final PhotoSearchBuilder? photoSearchBuilder;
+  final PointingBuilder? pointingBuilder;
   final WidgetBuilder? placesBuilder;
   final ApiClient? apiClient;
 
@@ -60,13 +82,18 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   late final RouteController _r =
       widget.routeController ?? RouteController(_api);
   final _scaffold = GlobalKey<ScaffoldState>();
-  final _map = MapController();
+  // Se recrea con cada campus: un controlador con cámara vieja rechaza el límite nuevo
+  var _map = MapController();
   final _zoneHits = LayerHitNotifier<Object>(null);
   final _shapeHits = LayerHitNotifier<Object>(null);
   final _pathHits = LayerHitNotifier<Object>(null);
 
   bool _mapReady = false;
+
+  /// Encuadre pedido mientras el mapa nuevo aún no estaba listo.
+  (int, List<LatLng>)? _deferredFit;
   bool _initialFitDone = false;
+  int _zoneVersion = 0;
   bool _locating = false;
   LatLng? _user;
   int _selectionIntent = 0;
@@ -78,11 +105,14 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
 
   // Para detectar el fin de una recarga y si cambió la red de senderos
   bool _wasRefreshing = false;
-  late int _networkVersion = _c.networkVersion;
+  int _networkVersion = 0;
 
   @override
   void initState() {
     super.initState();
+    _zoneVersion = _c.zoneVersion;
+    // Se lee al abrir: de forma diferida, el primer cambio de senderos podía pasar inadvertido
+    _networkVersion = _c.networkVersion;
     _c.addListener(_onControllerChange);
     _r.addListener(_onRouteChange);
     if (_c.status != LoadStatus.ready) _c.load();
@@ -94,6 +124,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     if (widget.controller == null) _c.dispose();
     _r.removeListener(_onRouteChange);
     if (widget.routeController == null) _r.dispose();
+    _map.dispose();
     _zoneHits.dispose();
     _shapeHits.dispose();
     _pathHits.dispose();
@@ -103,7 +134,13 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   void _onControllerChange() {
     if (!mounted) return;
     setState(() {});
-    _fitInitialZones();
+    if (_c.zoneVersion != _zoneVersion) {
+      _zoneVersion = _c.zoneVersion;
+      _onZoneChanged();
+    } else {
+      _fitCampus();
+    }
+    _showNotices();
     if (_c.networkVersion != _networkVersion) {
       // Solo un cambio de senderos invalida el recorrido; otros datos nuevos no lo afectan
       _networkVersion = _c.networkVersion;
@@ -122,6 +159,51 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     _wasRefreshing = _c.refreshing;
   }
 
+  /// Otro campus: el recorrido y los puntos elegidos ya no valen y la cámara pasa a él.
+  void _onZoneChanged() {
+    _r.clear();
+    // Sin campus no hay red donde trazar: se cierra la ruta en vez de aceptar cualquier punto
+    if (_c.activeZone == null) _routing = false;
+    if (_routing) _r.pick(RouteEnd.origin);
+    final old = _map;
+    _map = MapController();
+    _mapReady = false;
+    _initialFitDone = false;
+    // Se libera tras el cuadro: el mapa anterior aún usa el controlador al reconstruirse
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  void _showNotices() {
+    if (_c.lostZoneCode case final code?) {
+      _snack(
+        'El campus $code ya no existe en el catálogo actualizado. Elija otro campus.',
+      );
+    }
+    if (_c.lostSelectionNotice case final notice?) _snack(notice);
+    _c.clearNotices();
+  }
+
+  /// Límite de navegación del campus activo; null si no hay campus.
+  LatLngBounds? _campusBounds(Zone? zone) {
+    if (zone == null || zone.shape.points.isEmpty) return null;
+    final bounds = LatLngBounds.fromPoints(zone.shape.points);
+    return LatLngBounds(
+      LatLng(bounds.south - _campusPaddingDeg, bounds.west - _campusPaddingDeg),
+      LatLng(bounds.north + _campusPaddingDeg, bounds.east + _campusPaddingDeg),
+    );
+  }
+
+  /// Un punto elegido para la ruta debe caer dentro del campus (o junto a él, por sus accesos).
+  bool _acceptRoutePoint(LatLng point) {
+    final zone = _c.activeZone;
+    if (zone != null &&
+        zoneProximity(point, zone).proximity != ZoneProximity.outside) {
+      return true;
+    }
+    _snack('Elija un punto dentro del campus seleccionado.');
+    return false;
+  }
+
   /// Encuadra el recorrido una vez por resultado nuevo.
   void _onRouteChange() {
     if (!mounted) return;
@@ -137,6 +219,10 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   }
 
   void _openRouting() {
+    if (_c.activeZone == null) {
+      _snack('Elija un campus para trazar una ruta.');
+      return;
+    }
     _selectionIntent++;
     setState(() => _routing = true);
     if (_r.origin == null) _r.pick(RouteEnd.origin);
@@ -147,12 +233,13 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
 
   void _closeRouting() {
     setState(() => _routing = false);
-    if (_c.selection case final item?) _fit(_c.catalog.focusPoints(item));
+    if (_c.selection case final item?) _fit(_c.view.focusPoints(item));
   }
 
   /// Pulsación larga: atajo para fijar el origen y luego el destino sin abrir menús.
   void _onLongPress(LatLng point) {
     if (!_routing) _openRouting();
+    if (!_routing || !_acceptRoutePoint(point)) return;
     if (_r.origin == null) {
       _r.setOrigin(point);
     } else {
@@ -163,24 +250,32 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   Future<void> _useMyLocationAsOrigin() async {
     final inputVersion = _r.inputVersion;
     final status = _r.status;
-    final p = await _position();
+    final p = await _position(warnOutside: false);
     if (p != null &&
         mounted &&
         _routing &&
         _r.inputVersion == inputVersion &&
         _r.status == status) {
+      final zone = _c.activeZone;
+      if (zone != null &&
+          zoneProximity(p, zone).proximity == ZoneProximity.outside) {
+        // Nunca se crea un tramo sintético desde fuera del campus: el origen se elige a mano
+        _snack(
+          'Tu ubicación está fuera del campus seleccionado. Elija el origen tocando el mapa.',
+        );
+        return;
+      }
       _r.setOrigin(p, fromUserLocation: true);
     }
   }
 
-  /// Encuadra MOD y CAM una vez; el usuario puede desplazarse libremente a VAL u otras sedes.
-  void _fitInitialZones() {
+  /// Encuadra el campus activo, o todas las zonas mientras no se elija uno; una vez por cambio.
+  void _fitCampus() {
     if (_initialFitDone || !_mapReady || _c.status != LoadStatus.ready) return;
     _initialFitDone = true;
-    final zones = _c.catalog.zones;
-    final preferred = zones.where((z) => _initialZones.contains(z.code));
+    final active = _c.activeZone;
     _fit([
-      for (final z in (preferred.isEmpty ? zones : preferred))
+      for (final z in active == null ? _c.catalog.zones : [active])
         ...z.shape.points,
     ]);
   }
@@ -189,7 +284,11 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     if (points.isEmpty) return;
     final intent = ++_cameraIntent;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_mapReady || intent != _cameraIntent) return;
+      if (!mounted || intent != _cameraIntent) return;
+      if (!_mapReady) {
+        _deferredFit = (intent, points);
+        return;
+      }
       final size = _map.camera.nonRotatedSize;
       // La ficha tiene espacio propio; el encuadre usa el tamaño real del mapa.
       _map.fitCamera(
@@ -210,11 +309,14 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
 
   /// Selecciona y encuadra; si el registro no tiene ubicación solo se muestra su ficha.
   void _show(Object item) {
-    if (item is Zone && _c.elementZone != null) _c.setElementZone(item.code);
+    // Un registro de otro campus nunca se dibuja en el activo: se cambia de campus primero
+    if (_zoneCodeOf(item) case final code? when code != _c.activeZoneCode) {
+      _c.selectZone(code);
+    }
     final elements = switch (item) {
       SpatialElement e => [e],
-      OrgUnit u => _c.catalog.locatedElementsOf(u),
-      Service s => [?_c.catalog.elementById(s.elementId)],
+      OrgUnit u => _c.view.locatedElementsOf(u),
+      Service s => [?_c.view.elementById(s.elementId)],
       _ => const <SpatialElement>[],
     };
     if (item is Zone && !_c.isVisible(MapLayer.zones)) {
@@ -222,7 +324,36 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     }
     _c.revealElements(elements);
     _selectOnMap(item);
-    _fit(_c.catalog.focusPoints(item));
+    // Solo la parte del campus activo: una unidad en dos campus no mezcla encuadres
+    _fit(_c.view.focusPoints(item));
+  }
+
+  /// Campus al que pertenece un registro; las unidades se ubican por sus elementos.
+  String? _zoneCodeOf(Object item) => switch (item) {
+    Zone z => z.code,
+    SpatialElement e => e.zone,
+    CampusPath p => p.zone,
+    Service s => s.zone,
+    OrgUnit u => _unitZoneCode(u),
+    _ => null,
+  };
+
+  String? _unitZoneCode(OrgUnit unit) {
+    final zones = [for (final e in _c.catalog.locatedElementsOf(unit)) e.zone];
+    return zones.contains(_c.activeZoneCode)
+        ? _c.activeZoneCode
+        : zones.firstOrNull;
+  }
+
+  /// Elegir campus desde el selector: cambia la vista y encuadra la zona.
+  void _chooseZone(Zone zone) {
+    _selectionIntent++;
+    _cameraIntent++;
+    if (zone.code == _c.activeZoneCode) {
+      _fit(zone.shape.points);
+    } else {
+      _c.selectZone(zone.code);
+    }
   }
 
   void _selectOnMap(Object? item) {
@@ -258,9 +389,15 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     final builder = widget.photoSearchBuilder;
     if (builder == null) return;
     final intent = ++_selectionIntent;
-    final selected = await Navigator.of(
-      context,
-    ).push<PhotoCandidate>(MaterialPageRoute(builder: builder));
+    final selected = await Navigator.of(context).push<PhotoCandidate>(
+      MaterialPageRoute(
+        builder: (context) => builder(
+          context,
+          _c.activeZoneCode,
+          (code) => _c.catalog.zoneByCode(code)?.name,
+        ),
+      ),
+    );
     final id = selected?.elementId;
     final code = selected?.elementCode;
     if (!mounted ||
@@ -287,11 +424,11 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   Future<void> _openList() =>
       _openCatalogScreen((_) => InfrastructureListScreen(controller: _c));
 
-  /// Modo Apuntar con los elementos ya cargados (sin peticiones nuevas); vuelve con la ficha elegida.
+  /// Modo Apuntar sobre el campus activo, siempre actual y sin peticiones nuevas; vuelve con el elemento elegido.
   Future<void> _openPointing() async {
     if (widget.pointingBuilder case final builder?) {
       await _openCatalogScreen(
-        (context) => builder(context, _c.catalog.elements),
+        (context) => builder(context, _c, () => _c.view, () => _c.activeZone),
       );
     }
   }
@@ -322,7 +459,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
 
   /// Posición opcional y única, pedida a demanda (sin seguimiento continuo):
   /// sin permiso el mapa sigue funcionando.
-  Future<LatLng?> _position() async {
+  Future<LatLng?> _position({bool warnOutside = true}) async {
     if (_locating) return null;
     setState(() => _locating = true);
     try {
@@ -358,6 +495,14 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       );
       if (!mounted) return null;
       setState(() => _user = LatLng(p.latitude, p.longitude));
+      final zone = _c.activeZone;
+      if (warnOutside && zone != null) {
+        // Aviso sin mover ni recortar el marcador: la posición real nunca se corrige
+        if (zoneProximityNotice(zoneProximity(_user!, zone))
+            case final notice?) {
+          _snack(notice);
+        }
+      }
       return _user;
     } catch (_) {
       _snack('No se pudo obtener tu ubicación.');
@@ -400,6 +545,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                   fit: StackFit.expand,
                   children: [
                     _mapView(),
+                    if (_needsCampusChoice) _campusChoice(),
                     SafeArea(bottom: false, child: _topBar()),
                   ],
                 ),
@@ -420,27 +566,24 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       _routing && _r.isPicking ? null : () => _onLayerTap(hits);
 
   Widget _mapView() {
-    final catalog = _c.catalog;
+    final catalog = _c.view;
     final selected = _c.selection;
     final zoneStyle = layerStyles[MapLayer.zones]!;
     final infraStyle = layerStyles[MapLayer.infrastructure]!;
-    final zoneFilter = _c.elementZone;
+    final active = _c.activeZone;
+    final bounds = _campusBounds(active);
     final located = [
       if (_c.isVisible(MapLayer.infrastructure))
         for (final e in _c.filteredElements)
           if (e.located) e,
     ];
-    final visibleZones = catalog.zones.where(
-      (zone) => zoneFilter == null || zone.code == zoneFilter,
-    );
+    // La vista ya solo trae los senderos del campus activo
     final visiblePaths = catalog.paths.where(
-      (path) =>
-          (zoneFilter == null || path.zone == zoneFilter) &&
-          _c.isVisible(
-            path.kind == PathKind.pedestrian
-                ? MapLayer.pedestrianPaths
-                : MapLayer.internalRoads,
-          ),
+      (path) => _c.isVisible(
+        path.kind == PathKind.pedestrian
+            ? MapLayer.pedestrianPaths
+            : MapLayer.internalRoads,
+      ),
     );
     final attributions = {
       for (final z in catalog.zones)
@@ -451,16 +594,32 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
         if (p.provenance.attribution.isNotEmpty) p.provenance.attribution,
     };
     return FlutterMap(
+      key: ValueKey(_c.activeZoneCode),
       mapController: _map,
       options: MapOptions(
-        initialCenter: _initialCenter,
+        initialCenter: bounds?.center ?? _initialCenter,
         initialZoom: _initialZoom,
+        // Con campus activo el centro no sale de su entorno; sin campus la cámara es libre
+        cameraConstraint: bounds == null
+            ? const CameraConstraint.unconstrained()
+            : CameraConstraint.containCenter(bounds: bounds),
         onMapReady: () {
           _mapReady = true;
-          _fitInitialZones();
+          if (_deferredFit case (final intent, final points)?) {
+            _deferredFit = null;
+            if (intent == _cameraIntent) {
+              // El encuadre pedido sustituye al del campus: un aviso posterior no debe pisarlo
+              _initialFitDone = true;
+              _fit(points);
+              return;
+            }
+          }
+          _fitCampus();
         },
         onTap: (_, point) {
-          if (_routing) _r.mapTapped(point);
+          if (_routing && (!_r.isPicking || _acceptRoutePoint(point))) {
+            _r.mapTapped(point);
+          }
         },
         onLongPress: (_, point) => _onLongPress(point),
       ),
@@ -477,21 +636,28 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
             child: PolygonLayer<Object>(
               hitNotifier: _zoneHits,
               polygons: [
-                for (final z in visibleZones)
+                for (final z in catalog.zones)
                   for (final rings in z.shape.polygons)
                     Polygon<Object>(
                       points: rings.first,
                       holePointsList: rings.length > 1
                           ? rings.sublist(1)
                           : null,
-                      color: zoneStyle.color.withValues(alpha: 0.10),
+                      // Los otros campus se atenúan y no se pueden tocar
+                      color: zoneStyle.color.withValues(
+                        alpha: z.code == active?.code ? 0.10 : 0.03,
+                      ),
                       borderColor: identical(z, selected)
                           ? selectedColor
-                          : zoneStyle.color,
+                          : zoneStyle.color.withValues(
+                              alpha: active == null || z.code == active.code
+                                  ? 1
+                                  : 0.35,
+                            ),
                       borderStrokeWidth: identical(z, selected)
                           ? 4
                           : zoneStyle.strokeWidth,
-                      hitValue: z,
+                      hitValue: z.code == active?.code ? z : null,
                     ),
               ],
             ),
@@ -575,7 +741,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                       color: identical(e, selected)
                           ? selectedColor
                           : infraStyle.color,
-                      semanticLabel: e.name,
+                      semanticLabel: displayName(e, e.categoryName),
                     ),
                   ),
                 ),
@@ -677,6 +843,25 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
               child: LinearProgressIndicator(),
             ),
           if (_c.status == LoadStatus.error) _errorBanner(),
+          if (_c.activeZone case final zone?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Material(
+                elevation: 2,
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(16),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    'Campus: ${zone.name} (${zone.code})',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ),
+              ),
+            ),
           if (zones.isNotEmpty || _c.hasElementFilters)
             SizedBox(
               height: 48,
@@ -698,17 +883,58 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                   for (final z in zones)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: ActionChip(
+                      child: ChoiceChip(
                         avatar: const Icon(Icons.crop_square, size: 16),
                         label: Text(z.name),
-                        tooltip: 'Ver zona ${z.code}',
-                        onPressed: () => _show(z),
+                        tooltip: 'Ver campus ${z.code}',
+                        selected: z.code == _c.activeZoneCode,
+                        onSelected: (_) => _chooseZone(z),
                       ),
                     ),
                 ],
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// Con varios campus y ninguno activo se pide elegir; nunca se adivina el primero.
+  bool get _needsCampusChoice =>
+      _c.status == LoadStatus.ready &&
+      _c.activeZone == null &&
+      _c.catalog.zones.length > 1;
+
+  Widget _campusChoice() {
+    return Center(
+      child: Card(
+        margin: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Elija un campus para comenzar',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                for (final z in _c.catalog.zones)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: FilledButton.tonal(
+                      key: ValueKey('campus-choice-${z.code}'),
+                      onPressed: () => _chooseZone(z),
+                      child: Text('${z.name} (${z.code})'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -753,7 +979,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
 
   Widget _infoCard(double maxHeight) {
     final item = _c.selection!;
-    final points = _c.catalog.focusPoints(item);
+    final points = _c.view.focusPoints(item);
     return Card(
       margin: const EdgeInsets.all(12),
       child: ConstrainedBox(
@@ -762,7 +988,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
           child: InfoPanel(
             item: item,
-            catalog: _c.catalog,
+            catalog: _c.view,
             onClose: () => _selectOnMap(null),
             onShowOnMap: points.isEmpty ? null : () => _fit(points),
           ),

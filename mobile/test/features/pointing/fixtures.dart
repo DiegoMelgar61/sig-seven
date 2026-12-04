@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:apunta_descubre/features/campus/domain/catalog.dart';
 import 'package:apunta_descubre/features/campus/domain/geometry.dart';
 import 'package:apunta_descubre/features/campus/domain/models.dart';
 
+import 'package:apunta_descubre/features/campus/presentation/info_panel.dart';
 import 'package:apunta_descubre/features/pointing/data/device_sensors.dart';
 import 'package:apunta_descubre/features/pointing/domain/sensor_readings.dart';
+import 'package:flutter/widgets.dart';
 import 'package:latlong2/latlong.dart';
 
 /// Datos de prueba del modo Apuntar: geometría en metros alrededor del usuario y sensores simulados.
@@ -26,16 +29,54 @@ Shape box(double x0, double y0, double x1, double y1) => PolygonShape([
   ],
 ]);
 
+/// Campus de prueba de 2 km de lado centrado en el usuario (código sintético).
+Zone testZone({
+  String code = 'MOD',
+  double centerEast = 0,
+  double centerNorth = 0,
+  double halfSideM = 1000,
+}) => Zone(
+  id: 1,
+  code: code,
+  name: 'Campus $code',
+  campus: 'Sede',
+  coverageStatus: 'COMPLETA',
+  shape:
+      box(
+            centerEast - halfSideM,
+            centerNorth - halfSideM,
+            centerEast + halfSideM,
+            centerNorth + halfSideM,
+          )
+          as PolygonShape,
+  provenance: const Provenance(source: 'OSM', verificationStatus: 'IMPORTADO'),
+);
+
+/// Ficha real (InfoPanel) inyectada como lo hace la composición de la app.
+Widget testInfoBuilder(
+  BuildContext context,
+  Object item,
+  CampusCatalog catalog, {
+  required VoidCallback onClose,
+  VoidCallback? onShowOnMap,
+}) => InfoPanel(
+  item: item,
+  catalog: catalog,
+  onClose: onClose,
+  onShowOnMap: onShowOnMap,
+);
+
 SpatialElement element(
   int id,
   Shape? shape, {
   String name = 'Módulo',
   String status = 'IMPORTADO',
+  String zone = 'MOD',
 }) => SpatialElement(
   id: id,
   code: 'E$id',
   name: name,
-  zone: 'MOD',
+  zone: zone,
   category: 'EDIFICIO',
   categoryName: 'Edificio',
   shape: shape,

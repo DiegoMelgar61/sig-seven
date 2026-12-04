@@ -31,8 +31,11 @@ const _photo = PhotoCandidate(
   attribution: '',
 );
 
-Map<String, dynamic> _element(String name) {
-  final point = sensor.at(0, 40);
+/// Posición dentro de la zona MOD de prueba, para que Apuntar no la considere fuera del campus.
+const _insideMod = LatLng(-17.7755, -63.1855);
+
+Map<String, dynamic> _element(String name, {LatLng? point}) {
+  point ??= sensor.at(0, 40);
   return elementFeature(
     12,
     name,
@@ -78,6 +81,7 @@ void main() {
       addTearDown(catalog.dispose);
       addTearDown(route.dispose);
       await tester.runAsync(catalog.load);
+      catalog.selectZone('MOD');
       route.setOrigin(const LatLng(-17.7765, -63.1926));
       route.setDestination(const LatLng(-17.7774, -63.1906));
       await tester.runAsync(route.calculate);
@@ -133,7 +137,15 @@ void main() {
     tester,
   ) async {
     final server = devLikeServer()
-      ..routes[_elements] = geoPage([_element('Edificio apuntado')]);
+      ..routes[_elements] = geoPage([
+        _element(
+          'Edificio apuntado',
+          point: LatLng(
+            _insideMod.latitude + 40 / 111195,
+            _insideMod.longitude,
+          ),
+        ),
+      ]);
     final catalog = CampusController(server.api);
     final route = RouteController(server.api);
     final sensors = sensor.FakeSensors();
@@ -142,16 +154,21 @@ void main() {
     addTearDown(sensors.gps.close);
     addTearDown(sensors.compass.close);
     await tester.runAsync(catalog.load);
+    catalog.selectZone('MOD');
     catalog.setElementCategory('EDIFICIO');
-    catalog.setElementZone('CAM');
     await tester.pumpWidget(
       MaterialApp(
         home: CampusMapScreen(
           controller: catalog,
           routeController: route,
           showTiles: false,
-          pointingBuilder: (_, elements) =>
-              CampusPointingScreen(elements: elements, sensors: sensors),
+          pointingBuilder: (_, changes, catalog, zone) => CampusPointingScreen(
+            changes: changes,
+            catalog: catalog,
+            zone: zone,
+            infoBuilder: sensor.testInfoBuilder,
+            sensors: sensors,
+          ),
         ),
       ),
     );
@@ -159,16 +176,20 @@ void main() {
     await tester.tap(find.text('Apuntar'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    sensors.gps.add(sensor.user);
+    sensors.gps.add(
+      GpsFix(_insideMod.latitude, _insideMod.longitude, accuracyM: 5),
+    );
     sensors.compass.add(const CompassReading(0, accuracyDeg: 15));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ver ficha'));
+    await tester.tap(find.text('Ver información'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver en el mapa'));
     await tester.pumpAndSettle();
     expect(
       tester.widget<InfoPanel>(find.byType(InfoPanel)).item,
       same(catalog.catalog.elementById(12)),
     );
-    expect(catalog.elementZone, isNull);
+    expect(catalog.activeZoneCode, 'MOD');
     expect(catalog.elementCategory, 'EDIFICIO');
     expect(sensors.gps.hasListener || sensors.compass.hasListener, isFalse);
   });
@@ -190,7 +211,7 @@ void main() {
             controller: catalog,
             routeController: route,
             showTiles: false,
-            photoSearchBuilder: _photoResult,
+            photoSearchBuilder: (context, _, _) => _photoResult(context),
           ),
         ),
       );
@@ -201,6 +222,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(server.requests.length - before, 6);
       expect(catalog.selection, same(catalog.catalog.elementById(12)));
+      expect(catalog.activeZoneCode, 'MOD'); // el candidato cambia de campus
       expect(find.text('Nombre oficial actual'), findsOneWidget);
       expect(find.bySemanticsLabel('Nombre oficial actual'), findsWidgets);
     },
@@ -225,7 +247,7 @@ void main() {
           controller: catalog,
           routeController: route,
           showTiles: false,
-          photoSearchBuilder: _photoResult,
+          photoSearchBuilder: (context, _, _) => _photoResult(context),
         ),
       ),
     );
@@ -241,7 +263,8 @@ void main() {
     api.pending.complete(next);
     await tester.pumpAndSettle();
     expect(api.loads, 2);
-    expect(catalog.selection, same(catalog.catalog.zoneByCode('MOD')));
+    expect(catalog.activeZoneCode, 'MOD');
+    expect(catalog.selection, isNull);
     expect(find.text('Resultado de OCR tardío'), findsNothing);
   });
 }

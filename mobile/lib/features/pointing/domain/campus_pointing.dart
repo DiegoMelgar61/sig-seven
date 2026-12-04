@@ -4,12 +4,13 @@ import 'package:latlong2/latlong.dart';
 
 import '../../campus/domain/geometry.dart';
 import '../../campus/domain/models.dart';
+import '../../campus/domain/zone_proximity.dart';
 import 'pointing.dart';
 import 'sensor_readings.dart';
 
 /// Umbrales experimentales: deben ajustarse con pruebas en un teléfono real.
 class PointingThresholds {
-  /// Alcance máximo de búsqueda.
+  /// Alcance máximo de búsqueda; es el mismo valor que define estar «junto» al campus.
   final double maxDistanceM;
 
   /// Desvío angular admitido entre la orientación y el borde del elemento.
@@ -37,7 +38,7 @@ class PointingThresholds {
   final int maxAlternatives;
 
   const PointingThresholds({
-    this.maxDistanceM = 150,
+    this.maxDistanceM = zoneNearThresholdM,
     this.toleranceDeg = 12,
     this.pointRadiusM = 3,
     this.ambiguityMarginDeg = 5,

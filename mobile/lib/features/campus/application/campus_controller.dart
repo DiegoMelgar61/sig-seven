@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/api_client.dart';
 import '../data/campus_api.dart';
 import '../domain/catalog.dart';
+import '../domain/labels.dart';
 import '../domain/models.dart';
 import '../domain/search.dart';
 
@@ -20,41 +21,70 @@ class CampusController extends ChangeNotifier {
 
   LoadStatus status = LoadStatus.loading;
   String? errorMessage;
+
+  /// Catálogo completo; se carga una sola vez y cada campus es una vista local (cambiar de
+  /// campus no hace pedidos). Si el catálogo crece, pasar a cargar por `?zona=`.
   CampusCatalog catalog = CampusCatalog();
-  var _filters = (query: '', category: null as String?, zone: null as String?);
-  CampusCatalog? _filteredCatalog;
+  var _filters = (query: '', category: null as String?);
+  CampusCatalog? _filteredView;
   List<SpatialElement>? _filtered;
+
+  /// Campus activo (código estable de la zona); null hasta que el usuario lo elija.
+  String? activeZoneCode;
+
+  /// Aumenta con cada cambio de campus activo; quienes dependen de él se reinician.
+  int zoneVersion = 0;
+
+  /// Código del campus activo que desapareció en la última recarga (aviso pendiente).
+  String? lostZoneCode;
+
+  /// Nombre del registro seleccionado que desapareció en la última recarga (aviso pendiente).
+  String? lostSelectionLabel;
+  bool _lostSelectionIsElement = false;
+
+  CampusCatalog? _viewOf;
+  String? _viewCode;
+  CampusCatalog? _view;
+
+  Zone? get activeZone =>
+      activeZoneCode == null ? null : catalog.zoneByCode(activeZoneCode!);
+
+  /// Catálogo acotado al campus activo; sin campus no hay elementos que mostrar.
+  CampusCatalog get view {
+    if (!identical(_viewOf, catalog) ||
+        _viewCode != activeZoneCode ||
+        _view == null) {
+      _viewOf = catalog;
+      _viewCode = activeZoneCode;
+      _view = catalog.forZone(activeZoneCode);
+    }
+    return _view!;
+  }
 
   String get elementQuery => _filters.query;
   String? get elementCategory => _filters.category;
-  String? get elementZone => _filters.zone;
   bool get hasElementFilters =>
-      elementQuery.trim().isNotEmpty ||
-      elementCategory != null ||
-      elementZone != null;
+      elementQuery.trim().isNotEmpty || elementCategory != null;
 
   List<SpatialElement> get filteredElements {
-    if (!hasElementFilters) return catalog.elements;
-    if (!identical(_filteredCatalog, catalog) || _filtered == null) {
-      _filteredCatalog = catalog;
+    final scoped = view;
+    if (!hasElementFilters) return scoped.elements;
+    if (!identical(_filteredView, scoped) || _filtered == null) {
+      _filteredView = scoped;
       _filtered = filterElements(
-        catalog,
+        scoped,
         query: elementQuery,
         category: elementCategory,
-        zone: elementZone,
       );
     }
     return _filtered!;
   }
 
   void setElementQuery(String query) =>
-      _setFilters((query: query, category: elementCategory, zone: elementZone));
+      _setFilters((query: query, category: elementCategory));
   void setElementCategory(String? category) =>
-      _setFilters((query: elementQuery, category: category, zone: elementZone));
-  void setElementZone(String? zone) =>
-      _setFilters((query: elementQuery, category: elementCategory, zone: zone));
-  void clearElementFilters() =>
-      _setFilters((query: '', category: null, zone: null));
+      _setFilters((query: elementQuery, category: category));
+  void clearElementFilters() => _setFilters((query: '', category: null));
 
   /// Una consulta explícita revela sus resultados sin quitar filtros compatibles.
   void revealElements(List<SpatialElement> elements) {
@@ -71,14 +101,13 @@ class CampusController extends ChangeNotifier {
           branch == null || elements.every((e) => branch.contains(e.category))
           ? category
           : null,
-      zone: elements.every((e) => e.zone == elementZone) ? elementZone : null,
     ));
     if (!isVisible(MapLayer.infrastructure)) {
       toggleLayer(MapLayer.infrastructure);
     }
   }
 
-  void _setFilters(({String query, String? category, String? zone}) filters) {
+  void _setFilters(({String query, String? category}) filters) {
     if (_filters == filters) return;
     _filters = filters;
     _filtered = null;
@@ -90,20 +119,46 @@ class CampusController extends ChangeNotifier {
     if (selection case SpatialElement selected when hasElementFilters) {
       if (!filteredElements.any((e) => e.id == selected.id)) selection = null;
     }
-    final selectedZone = switch (selection) {
-      Zone z => z.code,
-      CampusPath path => path.zone,
-      _ => null,
-    };
-    if (elementZone != null &&
-        selectedZone != null &&
-        elementZone != selectedZone) {
-      selection = null;
-    }
   }
 
+  /// Elige el campus activo; un código desconocido se ignora.
+  void selectZone(String code) {
+    if (code == activeZoneCode || catalog.zoneByCode(code) == null) return;
+    _setActiveZone(code);
+    _reconcileSelection();
+    _discardHiddenSelection();
+    notifyListeners();
+  }
+
+  void _setActiveZone(String? code) {
+    activeZoneCode = code;
+    zoneVersion++;
+    _filtered = null;
+  }
+
+  /// La selección sobrevive solo si pertenece al campus activo.
+  void _reconcileSelection() {
+    selection = switch (selection) {
+      null => null,
+      Zone z => z.code == activeZoneCode ? view.find(z) : null,
+      final item => view.find(item),
+    };
+  }
+
+  /// Los avisos se consumen una vez mostrados; no notifica porque lo llama un listener.
+  void clearNotices() {
+    lostZoneCode = null;
+    lostSelectionLabel = null;
+  }
+
+  /// Texto del aviso por un registro seleccionado que ya no existe; null si no hay.
+  String? get lostSelectionNotice => lostSelectionLabel == null
+      ? null
+      : '${_lostSelectionIsElement ? 'El elemento' : 'El registro'} $lostSelectionLabel ya no existe en el catálogo actualizado.';
+
+  // Las vías internas empiezan apagadas para no saturar el mapa; se activan en Capas
   final Map<MapLayer, bool> _visible = {
-    for (final l in MapLayer.values) l: true,
+    for (final l in MapLayer.values) l: l != MapLayer.internalRoads,
   };
 
   /// Zona, sendero, elemento, unidad o servicio seleccionado (modelos de domain).
@@ -152,15 +207,19 @@ class CampusController extends ChangeNotifier {
       catalog = next;
       status = LoadStatus.ready;
       errorMessage = null;
-      // La selección apunta al registro nuevo, o se descarta si ya no existe
-      if (selection case final old?) selection = catalog.find(old);
+      _resolveActiveZone();
+      // La selección apunta al registro nuevo; si ya no existe se avisa en vez de soltarla en silencio
+      if (selection case final old?) {
+        if (next.find(old) == null && !_isLostZone(old)) _noteLost(old);
+        _reconcileSelection();
+      }
       _filters = (
         query: elementQuery,
         category: next.categories.any((c) => c.code == elementCategory)
             ? elementCategory
             : null,
-        zone: next.zones.any((z) => z.code == elementZone) ? elementZone : null,
       );
+      _filtered = null;
       _discardHiddenSelection();
     } on ApiException catch (e) {
       _fail(e.message, reloading);
@@ -173,6 +232,33 @@ class CampusController extends ChangeNotifier {
       if (!_disposed) notifyListeners();
       completion.complete();
     }
+  }
+
+  /// Reubica el campus activo por código; con un solo campus se elige solo, nunca el primero de varios.
+  void _resolveActiveZone() {
+    final code = activeZoneCode;
+    if (code != null && catalog.zoneByCode(code) == null) {
+      lostZoneCode = code;
+      _setActiveZone(null);
+    }
+    if (activeZoneCode == null && catalog.zones.length == 1) {
+      _setActiveZone(catalog.zones.single.code);
+    }
+  }
+
+  bool _isLostZone(Object item) => item is Zone && item.code == lostZoneCode;
+
+  void _noteLost(Object item) {
+    _lostSelectionIsElement = item is SpatialElement;
+    lostSelectionLabel =
+        '«${switch (item) {
+          SpatialElement e => displayName(e, e.categoryName),
+          Zone z => z.name,
+          OrgUnit u => u.name,
+          Service s => s.categoryName,
+          CampusPath p => p.name.isEmpty ? 'sendero' : p.name,
+          _ => 'seleccionado',
+        }}»';
   }
 
   void _fail(String message, bool reloading) {

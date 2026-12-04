@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'core/api_client.dart';
 import 'features/campus/presentation/campus_map_screen.dart';
+import 'features/campus/presentation/info_panel.dart';
 import 'features/photo_search/data/photo_api.dart';
 import 'features/photo_search/presentation/photo_search_screen.dart';
 import 'features/places/presentation/map_screen.dart';
@@ -37,9 +38,24 @@ class _UagrmMapAppState extends State<UagrmMapApp> {
       ),
       home: CampusMapScreen(
         apiClient: _client,
-        photoSearchBuilder: (_) => PhotoSearchScreen(api: _photoApi),
-        pointingBuilder: (_, elements) =>
-            CampusPointingScreen(elements: elements),
+        photoSearchBuilder: (_, activeZoneCode, zoneNameOf) =>
+            PhotoSearchScreen(
+              api: _photoApi,
+              activeZoneCode: activeZoneCode,
+              zoneNameOf: zoneNameOf,
+            ),
+        pointingBuilder: (_, changes, catalog, zone) => CampusPointingScreen(
+          changes: changes,
+          catalog: catalog,
+          zone: zone,
+          infoBuilder: (_, item, catalog, {required onClose, onShowOnMap}) =>
+              InfoPanel(
+                item: item,
+                catalog: catalog,
+                onClose: onClose,
+                onShowOnMap: onShowOnMap,
+              ),
+        ),
         placesBuilder: (_) => const MapScreen(),
       ),
     );

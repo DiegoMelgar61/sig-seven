@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../application/campus_controller.dart';
 import '../domain/catalog.dart';
+import '../domain/labels.dart';
 import '../domain/models.dart';
 import 'attribute_format.dart';
 import 'catalog_status_view.dart';
@@ -26,7 +27,7 @@ class InfrastructureListScreen extends StatelessWidget {
   );
 
   Widget _table(BuildContext context) {
-    final catalog = controller.catalog;
+    final catalog = controller.view;
     final items = controller.filteredElements;
     final located = items.where((element) => element.located).length;
     return CustomScrollView(
@@ -47,7 +48,9 @@ class InfrastructureListScreen extends StatelessWidget {
           SliverFillRemaining(
             hasScrollBody: false,
             child: EmptyMessage(
-              catalog.elements.isEmpty
+              controller.activeZoneCode == null
+                  ? 'Elija un campus en el mapa para ver su infraestructura.'
+                  : catalog.elements.isEmpty
                   ? 'Todavía no hay infraestructura levantada en el catálogo.'
                   : 'Ningún elemento coincide con el filtro.',
             ),
@@ -60,7 +63,7 @@ class InfrastructureListScreen extends StatelessWidget {
               final element = items[i];
               return ListTile(
                 key: ValueKey('infrastructure-${element.id}'),
-                title: Text(element.name),
+                title: Text(displayName(element, element.categoryName)),
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

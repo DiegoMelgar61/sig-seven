@@ -2,17 +2,36 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../campus/domain/catalog.dart';
+import '../../campus/domain/labels.dart';
 import '../../campus/domain/models.dart';
 import '../../campus/domain/route.dart';
+import '../../campus/domain/zone_proximity.dart';
 import '../application/campus_pointing_controller.dart';
 import '../data/device_sensors.dart';
 import '../domain/campus_pointing.dart';
 import '../domain/sensor_readings.dart';
 
-/// Modo Apuntar: identifica infraestructura por GPS y brújula. Devuelve con `pop` el elemento
-/// cuya ficha se quiere ver.
+/// Ficha de un registro del catálogo; la aporta quien compone la app para no depender de `campus/presentation`.
+typedef InfoBuilder =
+    Widget Function(
+      BuildContext context,
+      Object item,
+      CampusCatalog catalog, {
+      required VoidCallback onClose,
+      VoidCallback? onShowOnMap,
+    });
+
+/// Modo Apuntar: identifica infraestructura del campus activo por GPS y brújula. Devuelve con `pop`
+/// el elemento que se quiere ver en el mapa.
 class CampusPointingScreen extends StatefulWidget {
-  final List<SpatialElement> elements;
+  /// Catálogo del campus activo, leído al momento (el origen de los datos nunca se copia).
+  final CampusCatalog Function() catalog;
+  final Zone? Function() zone;
+
+  /// Avisa recargas y cambios de campus; no genera peticiones.
+  final Listenable? changes;
+  final InfoBuilder infoBuilder;
 
   /// Inyectable en pruebas con sensores simulados.
   final DeviceSensors sensors;
@@ -20,7 +39,10 @@ class CampusPointingScreen extends StatefulWidget {
 
   const CampusPointingScreen({
     super.key,
-    required this.elements,
+    required this.catalog,
+    required this.zone,
+    required this.infoBuilder,
+    this.changes,
     this.sensors = const DeviceSensors(),
     this.thresholds = const PointingThresholds(),
   });
@@ -33,7 +55,8 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
     with WidgetsBindingObserver {
   late final _c = CampusPointingController(
     sensors: widget.sensors,
-    elements: widget.elements,
+    elements: () => widget.catalog().elements,
+    zone: widget.zone,
     thresholds: widget.thresholds,
   );
   bool _stoppedInBackground = false;
@@ -43,12 +66,14 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _c.addListener(_changed);
+    widget.changes?.addListener(_c.catalogChanged);
     _c.start();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.changes?.removeListener(_c.catalogChanged);
     _c.removeListener(_changed);
     _c.dispose();
     super.dispose();
@@ -73,12 +98,44 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
     }
   }
 
-  void _open(SpatialElement e) => Navigator.of(context).pop(e);
+  /// Ficha sobre el apuntado: el elemento se toma del catálogo actual por id y código.
+  Future<void> _showInfo(SpatialElement candidate) async {
+    final catalog = widget.catalog();
+    final live = catalog.elementByIdentity(candidate.id, candidate.code);
+    if (live == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('El elemento ya no existe en el catálogo actualizado.'),
+        ),
+      );
+      return;
+    }
+    final showOnMap = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 8, 16),
+          child: widget.infoBuilder(
+            sheet,
+            live,
+            catalog,
+            onClose: () => Navigator.of(sheet).pop(false),
+            onShowOnMap: () => Navigator.of(sheet).pop(true),
+          ),
+        ),
+      ),
+    );
+    if (showOnMap == true && mounted) Navigator.of(context).pop(live);
+  }
+
+  void _backToMap() => Navigator.of(context).pop();
 
   @override
   Widget build(BuildContext context) {
     final attributions = {
-      for (final e in widget.elements)
+      for (final e in widget.catalog().elements)
         if (e.provenance.attribution.isNotEmpty) e.provenance.attribution,
     };
     return Scaffold(
@@ -146,9 +203,27 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
           onAction: _c.start,
         ),
       ],
+      PointingPhase.noCampus => [
+        _Problem(
+          'Seleccione un campus en el mapa para usar Apuntar.',
+          action: 'Ver mapa',
+          onAction: _backToMap,
+        ),
+      ],
+      PointingPhase.outOfRange => [
+        _Problem(
+          'Estás fuera del rango útil del campus seleccionado (a ${formatDistance(_c.zoneStatus?.distanceM ?? 0)}). '
+          'Acércate a menos de ${widget.thresholds.maxDistanceM.round()} m para apuntar.',
+          action: 'Ver mapa',
+          onAction: _backToMap,
+          onRetry: _c.start,
+        ),
+      ],
       PointingPhase.active => _active(),
     };
   }
+
+  String _name(SpatialElement e) => displayName(e, _categoryOf(e));
 
   List<Widget> _active() {
     final result = _c.result;
@@ -191,9 +266,14 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
-            'Estás dentro o junto a: ${result.inside.map((e) => e.name).join(', ')}',
+            'Estás dentro o junto a: ${result.inside.map(_name).join(', ')}',
           ),
         ),
+      if (_c.zoneStatus case (
+        :final proximity,
+        :final distanceM,
+      ) when proximity == ZoneProximity.near)
+        _Warning('Estás junto al campus (a ${distanceM.round()} m).'),
       if (result.outcome == PointingOutcome.none)
         Text(
           'No hay infraestructura cartografiada en esa dirección (hasta ${widget.thresholds.maxDistanceM.round()} m). '
@@ -202,13 +282,13 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
       if (candidates.isNotEmpty) ...[
         Text(
           result.outcome == PointingOutcome.ambiguous
-              ? 'Hay varios elementos en esa dirección'
+              ? 'Varios candidatos posibles: elija el correcto'
               : result.definitive
               ? 'Estás apuntando a'
               : 'Posiblemente (sin confirmar)',
           style: theme.textTheme.titleMedium,
         ),
-        _CandidateTile(candidates.first, onOpen: _open, highlight: true),
+        _CandidateTile(candidates.first, onOpen: _showInfo, highlight: true),
         if (candidates.length > 1) ...[
           if (result.outcome != PointingOutcome.ambiguous)
             Padding(
@@ -218,12 +298,16 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
                 style: theme.textTheme.labelLarge,
               ),
             ),
-          for (final c in candidates.skip(1)) _CandidateTile(c, onOpen: _open),
+          for (final c in candidates.skip(1))
+            _CandidateTile(c, onOpen: _showInfo),
         ],
       ],
     ];
   }
 }
+
+String _categoryOf(SpatialElement e) =>
+    e.categoryName.isEmpty ? e.category : e.categoryName;
 
 class _CandidateTile extends StatelessWidget {
   final PointingCandidate candidate;
@@ -242,12 +326,17 @@ class _CandidateTile extends StatelessWidget {
     return Card(
       color: highlight ? theme.colorScheme.primaryContainer : null,
       child: ListTile(
-        title: Text(e.name),
+        title: Text(displayName(e, _categoryOf(e))),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${e.categoryName.isEmpty ? e.category : e.categoryName} · ≈ ${formatDistance(candidate.distanceM)}',
+              '${_categoryOf(e)} · ${e.code} · ≈ ${formatDistance(candidate.distanceM)}',
+            ),
+            Text(
+              candidate.direct
+                  ? 'En la línea de apuntado'
+                  : 'Desvío ${candidate.offsetDeg.round()}°',
             ),
             if (!e.provenance.verified)
               Text(
@@ -258,7 +347,7 @@ class _CandidateTile extends StatelessWidget {
         ),
         trailing: TextButton(
           onPressed: () => onOpen(e),
-          child: const Text('Ver ficha'),
+          child: const Text('Ver información'),
         ),
       ),
     );

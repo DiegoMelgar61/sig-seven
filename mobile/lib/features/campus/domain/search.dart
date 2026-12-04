@@ -1,4 +1,5 @@
 import 'catalog.dart';
+import 'labels.dart';
 import 'models.dart';
 
 enum SearchKind { zone, faculty, unit, element, service }
@@ -28,20 +29,6 @@ class SearchResult {
     required this.located,
   });
 }
-
-const _accents = {
-  'á': 'a',
-  'é': 'e',
-  'í': 'i',
-  'ó': 'o',
-  'ú': 'u',
-  'ü': 'u',
-  'ñ': 'n',
-};
-
-/// Minúsculas y sin tildes, para que "politecnica" encuentre "Politécnica".
-String normalize(String text) =>
-    text.toLowerCase().split('').map((c) => _accents[c] ?? c).join();
 
 bool _matches(String query, List<String> fields) {
   final words = normalize(
@@ -90,7 +77,7 @@ List<SearchResult> search(
         title: u.name,
         subtitle: located.isEmpty
             ? '${u.typeLabel} · $pendingLocationText'
-            : '${u.typeLabel} · ${located.map((e) => e.name).join(', ')}',
+            : '${u.typeLabel} · ${located.map((e) => displayName(e, e.categoryName)).join(', ')}',
         located: located.isNotEmpty,
       ),
     );
@@ -102,7 +89,7 @@ List<SearchResult> search(
           SearchResult(
             kind: SearchKind.element,
             id: e.id,
-            title: e.name,
+            title: displayName(e, e.categoryName),
             subtitle:
                 '${e.categoryName} · Zona ${e.zone}${e.located ? '' : ' · $pendingLocationText'}',
             located: e.located,
@@ -126,7 +113,7 @@ List<SearchResult> search(
             id: s.id,
             title: s.categoryName,
             subtitle:
-                'En ${element?.name ?? s.element}${located ? '' : ' · $pendingLocationText'}',
+                'En ${element == null ? s.element : displayName(element, element.categoryName)}${located ? '' : ' · $pendingLocationText'}',
             located: located,
           ),
         );
@@ -136,12 +123,11 @@ List<SearchResult> search(
   return results;
 }
 
-/// Filtro compartido por mapa y tabla: nombre/código, zona y rama temática.
+/// Filtro compartido por mapa y tabla: nombre/código y rama temática (la zona la acota el catálogo).
 List<SpatialElement> filterElements(
   CampusCatalog catalog, {
   String query = '',
   String? category,
-  String? zone,
 }) {
   final codes = category == null
       ? null
@@ -149,7 +135,6 @@ List<SpatialElement> filterElements(
   return [
     for (final e in catalog.elements)
       if ((codes == null || codes.contains(e.category)) &&
-          (zone == null || zone == e.zone) &&
           matchesElementQuery(e, query))
         e,
   ];

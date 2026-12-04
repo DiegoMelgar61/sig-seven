@@ -257,3 +257,53 @@ FakeServer devLikeServer({int pathsPerZone = 2}) {
     '/api/infraestructura/servicios/': listPage([]),
   });
 }
+
+/// Servidor con zonas de códigos arbitrarios; cada una trae un sendero, un elemento y una unidad ubicada.
+/// Los ids de elementos son 100 + posición de la zona.
+FakeServer zonedServer(List<String> codes) {
+  final elements = <Map<String, dynamic>>[];
+  final units = <Map<String, dynamic>>[];
+  for (var i = 0; i < codes.length; i++) {
+    final lon = -63.20 + i * 0.02;
+    final feature = elementFeature(
+      100 + i,
+      'Aula ${codes[i]}',
+      geometry: {
+        'type': 'Point',
+        'coordinates': [lon + 0.005, -17.775],
+      },
+    );
+    (feature['properties'] as Map<String, dynamic>)['zone'] = codes[i];
+    elements.add(feature);
+    units.add(
+      unitJson(
+        10 + i,
+        'Facultad ${codes[i]}',
+        locations: [
+          {
+            'element_id': 100 + i,
+            'element': 'E-${100 + i}',
+            'zone': codes[i],
+            'role': 'SEDE',
+          },
+        ],
+      ),
+    );
+  }
+  return FakeServer({
+    '/api/infraestructura/zonas/': {
+      'type': 'FeatureCollection',
+      'features': [
+        for (var i = 0; i < codes.length; i++)
+          zoneFeature(i + 1, codes[i], lon: -63.20 + i * 0.02),
+      ],
+    },
+    '/api/infraestructura/categorias/': categoriesJson,
+    '/api/infraestructura/senderos/': geoPage([
+      for (var i = 0; i < codes.length; i++) pathFeature(i + 1, codes[i]),
+    ]),
+    '/api/infraestructura/elementos/': geoPage(elements),
+    '/api/infraestructura/unidades/': listPage(units),
+    '/api/infraestructura/servicios/': listPage([]),
+  });
+}

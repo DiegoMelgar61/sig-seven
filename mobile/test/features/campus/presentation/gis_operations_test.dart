@@ -96,7 +96,7 @@ void main() {
       addTearDown(controller.dispose);
       await controller.load();
       controller.setElementCategory('EDIFICACION');
-      controller.setElementZone('MOD');
+      controller.selectZone('MOD');
       expect(controller.filteredElements.map((e) => e.id), [101, 103]);
       controller.setElementQuery('e-101');
       expect(controller.filteredElements.single.id, 101);
@@ -118,6 +118,7 @@ void main() {
       addTearDown(campus.dispose);
       addTearDown(route.dispose);
       await tester.runAsync(campus.load);
+      campus.selectZone('MOD');
       route.setOrigin(const LatLng(-17.7765, -63.1926));
       route.setDestination(const LatLng(-17.7774, -63.1906));
       await tester.runAsync(route.calculate);
@@ -136,7 +137,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Listado de infraestructura'));
       await tester.pumpAndSettle();
-      await choose(tester, 'infrastructure-zone', 'Zona MOD');
       await choose(
         tester,
         'infrastructure-category',
@@ -184,6 +184,7 @@ void main() {
     final campus = CampusController(inventory().api);
     addTearDown(campus.dispose);
     await tester.runAsync(campus.load);
+    campus.selectZone('MOD');
     await tester.pumpWidget(
       MaterialApp(home: InfrastructureListScreen(controller: campus)),
     );
@@ -209,6 +210,7 @@ void main() {
     addTearDown(campus.dispose);
     addTearDown(route.dispose);
     await tester.runAsync(campus.load);
+    campus.selectZone('CAM');
     await tester.pumpWidget(
       MaterialApp(
         home: CampusMapScreen(
@@ -237,6 +239,12 @@ void main() {
     expect(find.text('Reintentar'), findsOneWidget);
     await tester.tap(find.text('Reintentar'));
     await tester.pumpAndSettle();
-    expect(find.text('3 elemento(s) · 2 con ubicación'), findsOneWidget);
+    expect(
+      find.text('Elija un campus en el mapa para ver su infraestructura.'),
+      findsOneWidget,
+    );
+    campus.selectZone('MOD');
+    await tester.pumpAndSettle();
+    expect(find.text('2 elemento(s) · 1 con ubicación'), findsOneWidget);
   });
 }

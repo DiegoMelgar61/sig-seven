@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:apunta_descubre/features/campus/domain/geometry.dart';
+import 'package:apunta_descubre/features/campus/domain/labels.dart';
 import 'package:apunta_descubre/features/campus/domain/models.dart';
 import 'package:apunta_descubre/features/pointing/domain/campus_pointing.dart';
 import 'package:apunta_descubre/features/pointing/domain/pointing.dart';
@@ -244,5 +245,98 @@ void main() {
         expect(look(building, 0, headingAccuracyDeg: 15).definitive, isTrue);
       },
     );
+  });
+
+  // Referencias calculadas a mano en metros (este, norte); no usan los ayudantes del motor.
+  group('referencias independientes', () {
+    final north = [element(1, box(-10, 50, 10, 60), name: 'Norte')];
+
+    test('0° y 360° son la misma orientación hacia el norte', () {
+      for (final heading in [0.0, 360.0]) {
+        final r = look(north, heading);
+        expect(r.primary!.element.id, 1);
+        expect(r.primary!.direct, isTrue);
+        // El borde sur del edificio está a 50 m
+        expect(r.primary!.distanceM, closeTo(50, 0.1));
+      }
+    });
+
+    test('359° y 1° cruzan el norte y apuntan al mismo edificio', () {
+      // A 50 m el edificio abarca ±atan(10/50) = ±11,3°
+      for (final heading in [359.0, 1.0]) {
+        final r = look(north, heading);
+        expect(r.outcome, PointingOutcome.single);
+        expect(r.primary!.element.id, 1);
+        expect(r.primary!.direct, isTrue);
+      }
+    });
+
+    test('un objetivo a las espaldas (180°) no se identifica', () {
+      expect(look(north, 180).outcome, PointingOutcome.none);
+      expect(look(north, 180).candidates, isEmpty);
+    });
+
+    test('un punto a 100 m al este y 100 m al norte está a 45° y 141,4 m', () {
+      final target = [element(1, PointShape(at(100, 100)))];
+      final r = look(target, 45);
+      expect(r.primary!.direct, isTrue);
+      expect(r.primary!.distanceM, closeTo(141.4, 0.5));
+      expect(look(target, 90).outcome, PointingOutcome.none);
+      // Al suroeste: rumbo 225°
+      final behind = [element(1, PointShape(at(-100, -100)))];
+      expect(look(behind, 225).primary!.direct, isTrue);
+      expect(look(behind, 45).outcome, PointingOutcome.none);
+    });
+
+    test('el elemento más allá del alcance útil queda fuera de la escena', () {
+      final scene = PointingScene.build(user, [
+        element(1, box(-10, 151, 10, 160)),
+        element(2, box(-10, 149, 10, 160)),
+      ]);
+      expect(scene.targetCount, 1);
+    });
+
+    test('un acceso a 2 m se informa como «junto a» y no como objetivo', () {
+      final r = look([element(1, PointShape(at(2, 0)), name: 'Acceso')], 90);
+      expect(r.inside.single.id, 1);
+      expect(r.candidates, isEmpty);
+    });
+
+    test('un edificio sin nombre propio conserva su identificador neutro', () {
+      final r = look([element(7, box(-10, 50, 10, 60), name: 'way/123456')], 0);
+      expect(
+        displayName(r.primary!.element, 'Edificio'),
+        'Edificio sin nombre · E7',
+      );
+    });
+
+    // Un edificio de 100 m de ancho a 10 m: sus vértices están a ±78,69° (atan(50/10)),
+    // aunque su borde sur cubre todo el frente.
+    group('edificio ancho visto de cerca', () {
+      final wide = [element(1, box(-50, 10, 50, 30))];
+      const sharp = GpsFix(lat0, lon0, accuracyM: 1);
+
+      test('con la orientación dentro del frente el rayo cruza el borde', () {
+        final r = look(wide, 60, fix: sharp);
+        expect(r.primary!.direct, isTrue);
+        // Rayo a 60° del norte: llega a y = 10 tras 10/cos(60°) = 20 m
+        expect(r.primary!.distanceM, closeTo(20, 0.05));
+      });
+
+      test(
+        'fuera del frente el desvío es hasta el vértice, sin mejorar con el borde',
+        () {
+          // Orientación 90°: el vértice (50, 10) está a 78,69° → desvío 11,31°
+          final r = look(wide, 90, fix: sharp);
+          expect(r.primary!.direct, isFalse);
+          expect(r.primary!.offsetDeg, closeTo(11.31, 0.05));
+          // El borde más cercano al usuario está a 10 m
+          expect(r.primary!.distanceM, closeTo(10, 0.05));
+          // Tolerancia 12° + atan(1/10) = 5,7° de incertidumbre del GPS = 17,7°: 100° queda a 21,3°
+          expect(look(wide, 100, fix: sharp).outcome, PointingOutcome.none);
+          expect(look(wide, 94, fix: sharp).outcome, PointingOutcome.single);
+        },
+      );
+    });
   });
 }

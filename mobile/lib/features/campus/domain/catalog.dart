@@ -37,6 +37,34 @@ class CampusCatalog {
     return null;
   }
 
+  /// Vista de un solo campus: zonas y categorías completas (el selector las necesita);
+  /// el resto, solo lo de la zona. Con [code] nulo no hay datos de ningún campus.
+  CampusCatalog forZone(String? code) {
+    final scoped = [
+      for (final e in elements)
+        if (e.zone == code) e,
+    ];
+    final ids = {for (final e in scoped) e.id};
+    return CampusCatalog(
+      zones: zones,
+      categories: categories,
+      paths: [
+        for (final p in paths)
+          if (p.zone == code) p,
+      ],
+      elements: scoped,
+      // Una unidad sin ubicación no pertenece a ningún campus
+      units: [
+        for (final u in units)
+          if (u.locations.any((l) => ids.contains(l.elementId))) u,
+      ],
+      services: [
+        for (final s in services)
+          if (s.zone == code) s,
+      ],
+    );
+  }
+
   /// Elementos con geometría de las ubicaciones de la unidad; vacío = sin ubicar.
   List<SpatialElement> locatedElementsOf(OrgUnit unit) => [
     for (final l in unit.locations)

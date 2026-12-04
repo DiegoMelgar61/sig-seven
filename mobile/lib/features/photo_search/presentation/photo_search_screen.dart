@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../campus/domain/labels.dart';
 import '../application/photo_search_controller.dart';
 import '../data/photo_api.dart';
 import '../data/photo_source.dart';
@@ -8,7 +9,19 @@ import '../domain/photo_result.dart';
 class PhotoSearchScreen extends StatefulWidget {
   final PhotoSearchController? controller;
   final PhotoApi? api;
-  const PhotoSearchScreen({super.key, this.controller, this.api});
+
+  /// Campus activo del mapa; un candidato de otra zona ofrece cambiar de campus.
+  final String? activeZoneCode;
+
+  /// Nombre del campus por código (null si el catálogo no lo conoce).
+  final String? Function(String code)? zoneNameOf;
+  const PhotoSearchScreen({
+    super.key,
+    this.controller,
+    this.api,
+    this.activeZoneCode,
+    this.zoneNameOf,
+  });
 
   @override
   State<PhotoSearchScreen> createState() => _PhotoSearchScreenState();
@@ -122,29 +135,54 @@ class _PhotoSearchScreenState extends State<PhotoSearchScreen> {
     ),
   );
 
-  Widget _candidate(BuildContext context, PhotoCandidate candidate) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(candidate.name, style: Theme.of(context).textTheme.titleMedium),
-          Text([candidate.category, ?candidate.zone].join(' · ')),
-          Text('Evidencia: ${candidate.evidence}'),
-          Text(
-            '${candidate.source} · ${candidate.verificationStatus == 'VERIFICADO' ? 'Verificado' : 'Sin verificar en campo'}',
-          ),
-          if (candidate.attribution.isNotEmpty) Text(candidate.attribution),
-          if (candidate.located)
-            TextButton.icon(
-              onPressed: () => Navigator.of(context).pop(candidate),
-              icon: const Icon(Icons.place_outlined),
-              label: const Text('Ver en el mapa'),
-            )
-          else
-            const Text('Sin ubicación registrada.'),
-        ],
+  String? _campusName(String? code) =>
+      code == null ? null : widget.zoneNameOf?.call(code) ?? code;
+
+  Widget _candidate(BuildContext context, PhotoCandidate candidate) {
+    final zone = candidate.zone;
+    final campus = _campusName(zone);
+    // Cambiar de campus es explícito: nunca se dibuja un elemento ajeno al campus activo
+    final otherCampus =
+        widget.zoneNameOf != null &&
+        zone != null &&
+        zone != widget.activeZoneCode;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              displayLabel(
+                candidate.name,
+                candidate.category,
+                candidate.elementCode ?? '',
+              ),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text([candidate.category, ?campus].join(' · ')),
+            Text('Evidencia: ${candidate.evidence}'),
+            Text(
+              '${candidate.source} · ${candidate.verificationStatus == 'VERIFICADO' ? 'Verificado' : 'Sin verificar en campo'}',
+            ),
+            if (candidate.attribution.isNotEmpty) Text(candidate.attribution),
+            if (candidate.located)
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).pop(candidate),
+                icon: const Icon(Icons.place_outlined),
+                label: Text(
+                  !otherCampus
+                      ? 'Ver en el mapa'
+                      : widget.activeZoneCode == null
+                      ? 'Ver en $campus'
+                      : 'Cambiar a $campus y ver',
+                ),
+              )
+            else
+              const Text('Sin ubicación registrada.'),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

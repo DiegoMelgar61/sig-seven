@@ -45,9 +45,12 @@ void main() {
 
   test('capas visibles por defecto y conmutables; selección', () {
     final controller = CampusController(devLikeServer().api);
-    expect(MapLayer.values.every(controller.isVisible), isTrue);
+    // Las vías internas empiezan apagadas para no saturar el mapa
+    expect(MapLayer.values.where((l) => !controller.isVisible(l)), [
+      MapLayer.internalRoads,
+    ]);
     controller.toggleLayer(MapLayer.internalRoads);
-    expect(controller.isVisible(MapLayer.internalRoads), isFalse);
+    expect(controller.isVisible(MapLayer.internalRoads), isTrue);
     controller.select('x');
     expect(controller.selection, 'x');
   });
@@ -77,6 +80,7 @@ void main() {
     test('trae infraestructura nueva y re-enlaza la selección', () async {
       final (server, c) = await loaded();
       final zone = c.catalog.zones.first;
+      c.selectZone(zone.code);
       c.select(zone);
       server.routes[elements] = geoPage([
         elementFeature(7, 'Biblioteca central', geometry: polygon),
@@ -96,10 +100,17 @@ void main() {
       final (server, c) = await loaded();
       server.routes[elements] = geoPage([elementFeature(7, 'Aula')]);
       await c.load();
-      c.select(c.catalog.elements.single);
+      c.selectZone('MOD');
+      c.select(c.view.elements.single);
       server.routes[elements] = geoPage([]);
       await c.load();
       expect(c.selection, isNull);
+      expect(
+        c.lostSelectionNotice,
+        'El elemento «Aula» ya no existe en el catálogo actualizado.',
+      );
+      c.clearNotices();
+      expect(c.lostSelectionNotice, isNull);
     });
 
     test('si falla conserva los datos y no pasa a error', () async {
@@ -126,5 +137,192 @@ void main() {
       await c.load();
       expect(c.networkVersion, 1);
     });
+  });
+
+  group('campus activo', () {
+    test('con una sola zona se elige sola', () async {
+      final c = CampusController(zonedServer(['SOLA']).api);
+      await c.load();
+      expect(c.activeZoneCode, 'SOLA');
+      expect(c.view.elements.map((e) => e.id), [100]);
+    });
+
+    test('con varias zonas no elige ninguna y la vista queda vacía', () async {
+      final c = CampusController(zonedServer(['A1', 'B2', 'C3']).api);
+      await c.load();
+      expect(c.activeZone, isNull);
+      expect(c.view.elements, isEmpty);
+      expect(c.view.paths, isEmpty);
+      expect(c.view.units, isEmpty);
+      expect(c.view.zones.length, 3);
+      expect(c.filteredElements, isEmpty);
+    });
+
+    test(
+      'cuatro zonas simuladas: todas seleccionables sin lógica por código',
+      () async {
+        final codes = ['Q1', 'Q2', 'Q3', 'Q4'];
+        final c = CampusController(zonedServer(codes).api);
+        await c.load();
+        expect(c.view.zones.map((z) => z.code), codes);
+        for (var i = 0; i < codes.length; i++) {
+          c.selectZone(codes[i]);
+          expect(c.activeZone?.code, codes[i]);
+          expect(c.view.elements.map((e) => e.id), [100 + i]);
+          expect(c.view.paths.single.zone, codes[i]);
+          expect(c.view.units.single.name, 'Facultad ${codes[i]}');
+        }
+      },
+    );
+
+    test('un código desconocido se ignora', () async {
+      final c = CampusController(zonedServer(['A1', 'B2']).api);
+      await c.load();
+      c.selectZone('A1');
+      final version = c.zoneVersion;
+      c.selectZone('NO-EXISTE');
+      expect(c.activeZoneCode, 'A1');
+      expect(c.zoneVersion, version);
+    });
+
+    test(
+      'cambiar de campus limpia la selección incompatible y sube zoneVersion',
+      () async {
+        final c = CampusController(zonedServer(['A1', 'B2']).api);
+        await c.load();
+        c.selectZone('A1');
+        final version = c.zoneVersion;
+        c.select(c.view.elements.single);
+        c.selectZone('B2');
+        expect(c.selection, isNull);
+        expect(c.zoneVersion, version + 1);
+        c.select(c.view.paths.single);
+        c.selectZone('A1');
+        expect(c.selection, isNull);
+        c.select(c.view.units.single);
+        c.selectZone('B2');
+        expect(c.selection, isNull);
+      },
+    );
+
+    test('la selección de la zona activa se conserva al re-elegirla', () async {
+      final c = CampusController(zonedServer(['A1', 'B2']).api);
+      await c.load();
+      c.selectZone('A1');
+      final element = c.view.elements.single;
+      c.select(element);
+      c.selectZone('A1');
+      expect(c.selection, same(element));
+    });
+
+    test(
+      'el filtro de categoría sobrevive al cambio y la búsqueda se acota al campus',
+      () async {
+        final c = CampusController(zonedServer(['A1', 'B2']).api);
+        await c.load();
+        c.selectZone('A1');
+        c.setElementCategory('EDIFICIO');
+        c.setElementQuery('aula');
+        expect(c.filteredElements.map((e) => e.code), ['E-100']);
+        c.selectZone('B2');
+        expect(c.elementCategory, 'EDIFICIO');
+        expect(c.filteredElements.map((e) => e.code), ['E-101']);
+      },
+    );
+
+    test(
+      'la recarga conserva el campus y trae atributos nuevos de la selección',
+      () async {
+        final server = zonedServer(['A1', 'B2']);
+        final c = CampusController(server.api);
+        await c.load();
+        c.selectZone('B2');
+        c.select(c.view.elements.single);
+        final changed = elementFeature(
+          101,
+          'Aula renombrada',
+          geometry: {
+            'type': 'Point',
+            'coordinates': [-63.175, -17.775],
+          },
+        );
+        (changed['properties'] as Map<String, dynamic>)['zone'] = 'B2';
+        server.routes['/api/infraestructura/elementos/'] = geoPage([changed]);
+        await c.load();
+        expect(c.activeZoneCode, 'B2');
+        expect((c.selection! as SpatialElement).name, 'Aula renombrada');
+        expect(c.lostSelectionNotice, isNull);
+      },
+    );
+
+    test(
+      'si el código del campus desaparece, queda sin campus y avisa',
+      () async {
+        final server = zonedServer(['A1', 'B2']);
+        final c = CampusController(server.api);
+        await c.load();
+        c.selectZone('B2');
+        final version = c.zoneVersion;
+        server.routes.addAll(zonedServer(['A1', 'C3']).routes);
+        await c.load();
+        expect(c.activeZone, isNull);
+        expect(c.lostZoneCode, 'B2');
+        expect(c.zoneVersion, version + 1);
+        expect(c.view.elements, isEmpty);
+        c.clearNotices();
+        expect(c.lostZoneCode, isNull);
+      },
+    );
+
+    test(
+      'si el catálogo queda con una sola zona, se elige sola tras perder la activa',
+      () async {
+        final server = zonedServer(['A1', 'B2']);
+        final c = CampusController(server.api);
+        await c.load();
+        c.selectZone('B2');
+        server.routes.addAll(zonedServer(['A1']).routes);
+        await c.load();
+        expect(c.activeZoneCode, 'A1');
+        expect(c.lostZoneCode, 'B2');
+      },
+    );
+
+    test(
+      'recarga iniciada en X y cambio a Y antes de terminar: queda Y sin datos de X',
+      () async {
+        final server = zonedServer(['A1', 'B2']);
+        final c = CampusController(server.api);
+        await c.load();
+        c.selectZone('A1');
+        final refresh = c.load();
+        c.selectZone('B2');
+        await refresh;
+        expect(c.activeZoneCode, 'B2');
+        expect(c.view.elements.map((e) => e.zone).toSet(), {'B2'});
+        expect(c.view.paths.map((p) => p.zone).toSet(), {'B2'});
+      },
+    );
+
+    test(
+      'un error en la recarga conserva catálogo y campus; reintentar funciona',
+      () async {
+        final server = zonedServer(['A1', 'B2']);
+        final c = CampusController(server.api);
+        await c.load();
+        c.selectZone('B2');
+        final before = c.catalog;
+        server.failures = 1000;
+        await c.load();
+        expect(identical(c.catalog, before), isTrue);
+        expect(c.activeZoneCode, 'B2');
+        expect(c.refreshError, isNotNull);
+        server.failures = 0;
+        await c.load();
+        expect(c.refreshError, isNull);
+        expect(c.activeZoneCode, 'B2');
+        expect(identical(c.catalog, before), isFalse);
+      },
+    );
   });
 }
