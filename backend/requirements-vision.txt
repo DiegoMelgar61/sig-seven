@@ -1,0 +1,8 @@
+# Solo para la imagen del motor visual (Dockerfile.vision); no se instala en la imagen web.
+# Versiones fijadas tras resolverlas en la Fase 2.A. Licencias: BSD-3 (torch, torchvision, numpy), Apache-2.0 (timm, safetensors).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+timm==1.0.31
+safetensors==0.8.0
+numpy==2.5.5

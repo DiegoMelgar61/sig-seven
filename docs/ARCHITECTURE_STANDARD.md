@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Estado | Vigente — fuente canónica de la **estructura** del repositorio |
-| Versión | 1.0 |
-| Fecha | 2026-12-03 |
+| Versión | 1.2 (1.1 + feature mobile `campus` y `core/api_client.dart`) |
+| Fecha | 2026-12-04 |
 | Relación | Obligatorio según `docs/ENGINEERING_RULES.md` (R17). Las reglas de calidad, Git, SIG e IA siguen en ese documento |
 
 Este documento define **dónde va cada cosa**. No repite las reglas de ingeniería: las complementa.
@@ -41,8 +41,10 @@ Este documento define **dónde va cada cosa**. No repite las reglas de ingenier�
 |---|---|---|---|
 | Catálogo de lugares | app Django `poi` | `features/places/` | B (localización y cercanía) |
 | Apuntado por sensores | — (solo cliente) | `features/pointing/` | C |
+| Reconocimiento visual (experimental) | app Django `recognition` (servicio `vision`) | — | A |
+| Infraestructura universitaria (UAGRM) | app Django `infraestructura` | `features/campus/` | D |
 
-El reconocimiento visual (capacidad A), el OCR y la evaluación de evidencias **todavía no existen**; se crean siguiendo §7.
+El OCR y la evaluación de evidencias **todavía no existen**; se crean siguiendo §7.
 
 ---
 
@@ -107,17 +109,23 @@ mobile/lib/
 mobile/test/features/<feature>/       # tests espejo de lib/
 ```
 
-- `app/`, `core/` y `application/` **no existen todavía**: no hay navegación múltiple, utilidades compartidas ni estado compartido. Se crean con su primer archivo real.
-- Un único cliente HTTP por backend (R05); si aparece una segunda feature que lo necesite, se mueve a `core/`.
+- `app/` **no existe todavía**: la navegación se resuelve con `Navigator` desde la pantalla principal. Se crea con su primer archivo real.
+- Un único cliente HTTP por backend (R05): el transporte (URL base, timeout, UTF-8, errores) vive en `core/api_client.dart`; cada feature conserva en `data/` sus operaciones propias.
 
 ### 4.2 Correspondencia actual
 
 | Archivo | Feature | Responsabilidad |
 |---|---|---|
-| `features/places/data/places_api.dart` | places | Cliente HTTP del catálogo (`--dart-define=API_URL`) |
+| `core/api_client.dart` | — | Transporte HTTP único (`--dart-define=API_URL`) y `ApiException` |
+| `features/places/data/places_api.dart` | places | Operaciones del catálogo histórico (usa `core/api_client.dart`) |
 | `features/places/domain/poi.dart` | places | Entidad `Poi` y parseo GeoJSON |
 | `features/places/presentation/map_screen.dart` | places | Mapa, GPS y brújula (usa `pointing`) |
 | `features/pointing/domain/pointing.dart` | pointing | Cálculo puro del punto apuntado |
+| `features/campus/domain/` | campus | Geometrías GeoJSON, modelos, catálogo y búsqueda (sin Flutter) |
+| `features/campus/data/campus_api.dart` | campus | Lectura paginada de `/api/infraestructura/` y consulta de rutas |
+| `features/campus/application/campus_controller.dart` | campus | Estado de carga, capas visibles y selección |
+| `features/campus/application/route_controller.dart` | campus | Estado de «Cómo llegar»: puntos, cálculo y resultado |
+| `features/campus/presentation/` | campus | Mapa principal, capas y leyenda, ficha, búsqueda, listado y panel de ruta |
 
 ---
 
@@ -135,6 +143,21 @@ mobile/test/features/<feature>/       # tests espejo de lib/
 ### 5.3 Etiquetas visibles del admin
 
 Las etiquetas en español (`verbose_name`) viven en `labels.py` y se aplican en `AppConfig.ready()`. Declararlas en los campos de `models.py` generaría migraciones de solo estado; aplicarlas en tiempo de ejecución no las genera, porque el autodetector de migraciones usa los argumentos originales del modelo. Los identificadores, las claves JSON y las columnas no cambian.
+
+### 5.4 Dominio `recognition` (Fase 2.A, aprobadas por el propietario en la Fase 2.A.1)
+
+- **Imagen separada:** sus dependencias (PyTorch, timm, numpy) se instalan solo en `Dockerfile.vision`; sus tests se omiten en la imagen `web` (`recognition/tests/__init__.py`).
+- **Cliente HTTP compartido:** `recognition.integrations.dinov2` usa `poi.integrations.http` para descargar los pesos, en lugar de duplicar el cliente (§7.4). Junto con la de §5.6, son las únicas importaciones entre dominios fuera de `models`/`services/`.
+- **Comandos → `services/`:** `recognize_photo` y `explore_visual_index` llaman a operaciones de `services/` (dependencia hacia adentro); la tabla de §6 no lista `services/` para los comandos.
+- **Modelo inyectado:** `services/recognition.py` recibe el extractor como parámetro y no importa `integrations/`.
+
+### 5.5 Nombre del dominio `infraestructura` (UAGRM-1, aprobado por el propietario)
+
+- §7 pide nombres funcionales en inglés; el propietario aprobó `infraestructura` como nombre de la app. Los identificadores Python internos siguen en inglés y las tablas en español y MAYÚSCULAS (R07).
+
+### 5.6 Cliente HTTP compartido en `infraestructura` (UAGRM-5, pendiente de aprobación del propietario)
+
+- `infraestructura.integrations.overpass` descarga de Overpass API con `poi.integrations.http`, por el mismo motivo que §5.4: un único cliente HTTP (R05) en lugar de duplicarlo. Si se aprueba, el cliente podría moverse a un paquete compartido; mientras tanto se registra aquí como excepción.
 
 ---
 

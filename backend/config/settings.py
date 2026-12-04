@@ -43,6 +43,8 @@ INSTALLED_APPS = [
     'rest_framework_gis',
     'corsheaders',
     'poi',
+    'recognition',
+    'infraestructura',
 ]
 
 MIDDLEWARE = [
@@ -136,6 +138,15 @@ STATIC_URL = 'static/'
 
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# Pesos, caché de embeddings e índice del motor visual experimental (fuera de Git)
+RECOGNITION_DATA_DIR = Path(os.environ.get('RECOGNITION_DATA_DIR', BASE_DIR / 'var' / 'recognition'))
+RECOGNITION_MANIFEST = Path(os.environ.get('RECOGNITION_MANIFEST',
+                                         BASE_DIR.parent / 'docs' / 'dataset' / 'REFERENCIA_LOTE1.jsonl'))
+# Fotos independientes de evaluación y su manifiesto (fuera de Git y de MEDIA_ROOT)
+RECOGNITION_EVALUATION_DIR = Path(os.environ.get('RECOGNITION_EVALUATION_DIR', BASE_DIR / 'var' / 'evaluation'))
+# Copia de trabajo de los archivos SIG de la UAGRM (fuera de Git; los originales no se modifican)
+INFRAESTRUCTURA_GIS_DIR = Path(os.environ.get('INFRAESTRUCTURA_GIS_DIR', BASE_DIR / 'var' / 'gis_uagrm'))
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field

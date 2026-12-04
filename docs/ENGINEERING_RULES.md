@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Estado | Vigente — documento canónico |
-| Versión | 1.3 (1.2 + R17: estándar de arquitectura obligatorio, y rutas actualizadas tras la reorganización ARQ-01) |
-| Fecha | 2026-12-03 |
+| Versión | 1.4 (1.3 + reorientación UAGRM: objetivo, cobertura, capacidad D y procedencia de datos de terceros) |
+| Fecha | 2026-12-04 |
 | Aprobación de cambios | Propietario del proyecto (ver R16) |
 | Puntos de entrada | `AGENTS.md` (Codex y agentes genéricos), `CLAUDE.md` (Claude) |
 
@@ -16,17 +16,20 @@ Este documento es la **única fuente de reglas de ingeniería** del repositorio.
 
 - **Backend:** Django + Django REST Framework + GeoDjango, en Python (`backend/`).
 - **Base de datos:** PostgreSQL 16 + PostGIS 3.4 (`docker-compose.yml`).
-- **Mobile:** Flutter/Dart orientado a Android (`mobile/`). Su aceptación académica frente al requisito de Python está **pendiente de confirmación**.
+- **Mobile:** Flutter/Dart orientado a Android (`mobile/`). El docente confirmó que el entregable es una aplicación móvil Flutter (ver `docs/design/REORIENTACION_UAGRM.md`).
 - **Infraestructura:** Docker Compose.
-- **Cobertura geográfica inicial:** casco viejo de Santa Cruz de la Sierra, Bolivia.
+- **Objetivo:** aplicación móvil Flutter para localizar, consultar y navegar por la infraestructura y los servicios de la Universidad Autónoma Gabriel René Moreno (UAGRM), utilizando información geográfica.
+- **Cobertura geográfica inicial:** zonas Módulos y Campo Universitario de la UAGRM (Santa Cruz de la Sierra, Bolivia); El Vallecito registrado sin cobertura completa.
+- **Capacidades históricas conservadas:** el catálogo de monumentos del casco viejo y el reconocimiento visual experimental se mantienen, pero no son el objetivo principal.
 
-El proyecto contempla **tres capacidades conceptualmente distintas** que no deben mezclarse:
+El proyecto contempla **cuatro capacidades conceptualmente distintas** que no deben mezclarse:
 
 | Capacidad | Pregunta que responde | Entrada | Estado |
 |---|---|---|---|
-| **A. Reconocimiento visual de lugares** | ¿Qué lugar del catálogo aparece en esta foto? | Píxeles de una imagen (cámara o galería) | No implementada; sin modelo aprobado |
+| **A. Reconocimiento visual de lugares** | ¿Qué lugar del catálogo aparece en esta foto? | Píxeles de una imagen (cámara o galería) | Experimental y complementaria (`backend/recognition`, monumentos) |
 | **B. Localización actual del usuario** | ¿Dónde estoy y qué hay cerca? | Servicios de localización de Android | Implementada (`/api/poi/nearby/`, mapa) |
 | **C. Apuntado por sensores** | ¿Hacia qué punto cercano apunta el celular? | GPS + brújula | Implementada (`mobile/lib/features/pointing/domain/pointing.dart`) |
+| **D. Infraestructura universitaria** | ¿Dónde está un ambiente o servicio de la UAGRM y cómo llego? | Catálogo geográfico (zonas, elementos, unidades, senderos) | Catálogo y API iniciales (`backend/infraestructura`); rutas pendientes |
 
 La capacidad A debe funcionar aunque el usuario esté en otra ubicación y debe poder responder "no identificable con suficiente confianza".
 
@@ -73,7 +76,7 @@ Además:
 - Priorizar los componentes existentes que ya satisfagan la necesidad.
 - No crear abstracciones sin una utilidad concreta y presente.
 - No introducir patrones de diseño únicamente por formalidad.
-- Las capacidades A, B y C se implementan en módulos separados. Pueden compartir datos (el catálogo de puntos), pero no lógica de decisión.
+- Las capacidades A, B, C y D se implementan en módulos separados. Pueden compartir datos, pero no lógica de decisión.
 
 ## R04 — Código limpio
 
@@ -93,6 +96,7 @@ Las funcionalidades que comparten un problema usan criterios compatibles. Conven
 | Aspecto | Convención actual | Referencia |
 |---|---|---|
 | Respuestas API de puntos | GeoJSON (`Feature` / `FeatureCollection`) vía `rest_framework_gis` | `backend/poi/api/serializers.py` |
+| Procedencia de datos geográficos | Fuente (`FUENTE_DATOS`), identificador de origen y estado de verificación por registro | `backend/infraestructura/models.py` |
 | Validación de parámetros | `ValidationError` de DRF → HTTP 400 con `{campo: mensaje}` en español | `backend/poi/api/views.py` (`_float_param`) |
 | Configuración backend | Variables de entorno; plantilla en `.env.example` | `backend/config/settings.py` |
 | Configuración mobile | `--dart-define` (por ejemplo, `API_URL`) | `mobile/lib/features/places/data/places_api.dart` |
@@ -185,6 +189,7 @@ Convenciones obligatorias del proyecto:
 - Validar los archivos e imágenes recibidos: tipo, tamaño y contenido decodificable.
 - No conservar fotografías ni coordenadas personales sin una necesidad definida y autorizada.
 - No transferir información sensible (fotos de usuarios, ubicaciones) a servicios externos sin autorización.
+- Incorporar datos de terceros solo si sus condiciones permiten reutilizarlos; conservar la atribución exigida (por ejemplo, ODbL de OpenStreetMap). Una fuente sin permiso acreditado queda bloqueada.
 - **No guardar información del proyecto en memorias persistentes externas, servicios o herramientas auxiliares sin aprobación explícita del propietario.** Esto incluye sistemas de memoria de agentes (por ejemplo, Engram) y almacenes de artefactos fuera del repositorio.
 
 ## R12 — Pruebas y validaciones

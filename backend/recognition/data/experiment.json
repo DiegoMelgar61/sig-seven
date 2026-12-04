@@ -1,0 +1,26 @@
+{
+  "model": {
+    "name": "DINOv2 ViT-S/14 (LVD-142M)",
+    "timm_name": "vit_small_patch14_dinov2.lvd142m",
+    "revision": "4610ca143709d58a633b6397a74412c2c3842454",
+    "weights_url": "https://huggingface.co/timm/vit_small_patch14_dinov2.lvd142m/resolve/4610ca143709d58a633b6397a74412c2c3842454/model.safetensors",
+    "weights_sha256": "04d27f3400d059fc0cfd7d17dd1909a75bf3ea8fb3eeb48b97cb99e57ee20081",
+    "weights_bytes": 88240510,
+    "license": "Apache-2.0",
+    "embedding_dim": 384,
+    "pooling": "cls"
+  },
+  "preprocessing": {
+    "version": 1,
+    "resize": 256,
+    "crop": 224,
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225]
+  },
+  "exclusions": [],
+  "experimental_policy": {
+    "min_similarity": 0.5,
+    "min_margin": 0.03,
+    "note": "Umbrales provisionales para explorar resultados. No calibrados ni aptos para producción."
+  }
+}

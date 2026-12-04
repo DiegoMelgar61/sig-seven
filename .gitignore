@@ -7,6 +7,7 @@
 __pycache__/
 *.pyc
 backend/media/
+backend/var/
 backend/db.sqlite3
 
 # Flutter / Android (el detalle está en mobile/.gitignore)
