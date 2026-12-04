@@ -1,10 +1,23 @@
 # Apunta y Descubre
 
-Aplicación móvil Flutter para localizar, consultar y navegar por la infraestructura y los servicios de la Universidad Autónoma Gabriel René Moreno (UAGRM), utilizando información geográfica. Proyecto de Sistemas de Información Geográfica (INF442).
+Plataforma para localizar, consultar y navegar por la infraestructura y los servicios de la Universidad Autónoma Gabriel René Moreno (UAGRM), utilizando información geográfica. Comprende un visor SIG Web (en desarrollo, fases W2–W5) y una aplicación móvil Flutter operativa, ambos sobre un backend geográfico compartido. Proyecto de Sistemas de Información Geográfica (INF442).
 
-**Alcance vigente y hoja de ruta:** [`docs/design/REORIENTACION_UAGRM.md`](docs/design/REORIENTACION_UAGRM.md). El catálogo de monumentos y el reconocimiento visual de las fases 1 y 2.A se conservan como capacidad complementaria y experimental.
+**Alcance vigente y hoja de ruta:** [`docs/design/REORIENTACION_UAGRM.md`](docs/design/REORIENTACION_UAGRM.md) y, para la evolución Web + Mobile, [`docs/design/SIGSEVEN_WEB_BLUEPRINT.md`](docs/design/SIGSEVEN_WEB_BLUEPRINT.md). El catálogo de monumentos y el reconocimiento visual de las fases 1 y 2.A se conservan como capacidad complementaria y experimental.
 
-Stack: Flutter + flutter_map · Django/DRF/GeoDjango · PostgreSQL/PostGIS · Docker.
+Stack: Flutter + flutter_map (Mobile) · Vue 3 + TypeScript + Vite + MapLibre GL JS (Web, desde W2) · Django/DRF/GeoDjango · PostgreSQL/PostGIS · Docker.
+
+**Buscar por foto (UAGRM-7):** reconstruir el servicio web con
+`docker compose up -d --build --no-deps web` para instalar Tesseract y sus
+idiomas español e inglés. La API recibe una fotografía en el campo multipart
+`photo` de **POST /api/infraestructura/buscar-por-foto/**. Para fotografías reales
+se requiere HTTPS; usar solo imágenes de prueba no sensibles con HTTP en DEV.
+Ver [contrato y guía de la fase](docs/design/UAGRM7_BUSQUEDA_POR_FOTO.md).
+
+**Operaciones SIG (UAGRM-8):** las capas universitarias exponen área en
+`area_m2` con `area_status` (zonas y elementos) y longitud en `length_m`
+(senderos). `GET /api/infraestructura/elementos/` combina `zona` y
+`categoria`; los grupos incluyen sus categorías descendientes.
+Ver [demostración, curaduría y matriz académica](docs/design/UAGRM8_OPERACIONES_SIG.md).
 
 ## Requisitos
 
@@ -15,6 +28,7 @@ Stack: Flutter + flutter_map · Django/DRF/GeoDjango · PostgreSQL/PostGIS · Do
 | JDK | 17 o superior (verificado con 21) |
 | Android SDK | Platform 36; Build-Tools 36 y NDK los descarga Gradle en el primer build |
 | Gradle / AGP | Los fija el proyecto: wrapper 9.5.0, AGP 9.3.1 |
+| Node.js + npm (Web) | Node ≥ 22.12 (verificado con 24.16.0 y npm 11.13.0); navegador con WebGL 2 |
 
 ## Backend
 
@@ -70,18 +84,29 @@ docker compose exec web python manage.py import_survey <archivo.csv> --apply
 docker compose exec web python manage.py test infraestructura
 ```
 
-| Endpoint (solo lectura) | Formato | Filtros |
-|---|---|---|
-| `GET /api/infraestructura/sedes/` | JSON | — |
-| `GET /api/infraestructura/zonas/` | GeoJSON (MultiPolygon, `area_m2`) | — |
-| `GET /api/infraestructura/categorias/` | JSON | — |
-| `GET /api/infraestructura/elementos/` | GeoJSON paginado; `geometry: null` si no está ubicado; `parent`, `captured_at`, `notes` (descripción y captura) | `zona`, `categoria` (incluye hijas) |
-| `GET /api/infraestructura/unidades/` | JSON paginado, sin geometría; `locations` vacío = sin ubicar | `tipo` |
-| `GET /api/infraestructura/servicios/` | JSON paginado | `zona`, `categoria` |
-| `GET /api/infraestructura/senderos/` | GeoJSON paginado (LineString, `length_m`) | `zona`, `tipo` |
-| `POST /api/infraestructura/rutas/calcular/` | Recorrido sobre senderos: `status`, `route` (Feature LineString), `distance_m`, ajustes y avisos; 400 si las coordenadas no son válidas | cuerpo JSON `origin`, `destination` (`lat`, `lon`), `include_internal_roads`, `avoid_steps`, `max_snap_m` |
+#### Contrato de la API (Web y Mobile, W1)
 
-Paginación: `page` y `page_size` (200 por defecto, máximo 1000). Parámetros inválidos → HTTP 400 `{campo: mensaje}`. Los datos de OpenStreetMap se distribuyen bajo ODbL 1.0: mostrar «© colaboradores de OpenStreetMap» (campo `attribution`). La red de senderos se importa sin reparar y **no está validada para navegación**.
+Un solo backend atiende a los dos clientes. **`ZONA` es el predio seleccionable** (CAM, MOD, VAL; su `code` es el identificador estable) y **`SEDE` agrupa predios** (la clase Python `Campus` representa la sede, no el predio). No hay modelos adicionales: los clientes arman el selector con `zonas/` y filtran con `?zona=`. Diseño: [`docs/design/SIGSEVEN_WEB_BLUEPRINT.md`](docs/design/SIGSEVEN_WEB_BLUEPRINT.md).
+
+| Endpoint (`/api/infraestructura/`) | Método | Parámetros | Paginación | Identificador | Geometría | Procedencia | Errores | Consumidores |
+|---|---|---|---|---|---|---|---|---|
+| `sedes/` | GET | — | No (arreglo) | `id`, `code`; `zones` = códigos de sus predios | — | — | — | Web (selector), Mobile (W6) |
+| `zonas/` | GET | — | No (FeatureCollection) | Feature `id`; `code` estable | MultiPolygon (`area_m2`, `area_status`) | `source`, `attribution`, `verification_status`, `source_ref`, `source_version` | — | Web, Mobile |
+| `categorias/` | GET | — | No (arreglo) | `code`; `parent` = código padre | — (`geometry_kind` esperado) | — | — | Web, Mobile |
+| `elementos/` | GET | `zona`, `categoria` (incluye la rama), `page`, `page_size` | Sí (GeoJSON con `count`, `next`, `previous`) | Feature `id`; `code` | Point, Polygon o MultiPolygon; `null` si no está ubicado; `area_m2` y `area_status` (`AVAILABLE`, `UNAVAILABLE`, `INVALID_GEOMETRY`) | ídem zonas, más `captured_at` y `notes` | 400 código desconocido, 404 detalle | Web, Mobile |
+| `elementos/{id}/` | GET | — | — | `id` | ídem | ídem | 404 | Web (enlace directo), Mobile |
+| `senderos/` | GET | `zona`, `tipo` (`PEATONAL`, `VEHICULAR_INTERNO`), `page`, `page_size` | Sí (GeoJSON) | Feature `id` | LineString (`length_m`) | ídem zonas | 400 | Web, Mobile (rutas) |
+| `servicios/` | GET | `zona`, `categoria`, `page`, `page_size` | Sí (`results`) | `id`; `element_id` | — (la del elemento) | — | 400 | Web, Mobile |
+| `unidades/` | GET | `tipo`, `page`, `page_size` | Sí (`results`) | `id`, `code`; `locations[].element_id` | — (`locations` vacío = sin ubicar) | `source`, `attribution`, `verification_status` | 400 | Web, Mobile |
+| `rutas/calcular/` | POST | JSON `origin`, `destination` (`lat`, `lon`), `include_internal_roads`, `avoid_steps`, `max_snap_m` | — | — | Feature LineString o `null` con `status` | — | 400 | Mobile |
+| `buscar-por-foto/` | POST | multipart `photo` | — | `id` del candidato | GeoJSON del elemento o `null` | ídem elementos | 400, 413, 429, 503 | Mobile |
+
+- Paginación: `page` y `page_size` (200 por defecto, máximo 1000). Con `page_size=1000` un predio llega en una página; los clientes siguen `next` si no es nulo.
+- Coordenadas WGS84 (SRID 4326) en orden `[lon, lat]`. Superficies y longitudes en metros, calculadas en EPSG:32720.
+- `source_ref` y `source_version` son el identificador y la versión en la fuente (por ejemplo `way/250729567` y `4` en OSM). Quedan vacíos si la fuente no los informa; no se inventan.
+- El catálogo es de solo lectura: cualquier escritura responde 405; la curaduría se hace en Django Admin. Parámetros inválidos → HTTP 400 `{campo: mensaje}`.
+- Los datos de OpenStreetMap se distribuyen bajo ODbL 1.0: mostrar «© colaboradores de OpenStreetMap» (campo `attribution`). La red de senderos se importa sin reparar y **no está validada para navegación**.
+- Pruebas del contrato: `infraestructura/tests/test_api.py` y `test_multicampus_contract.py`.
 
 ### Reconocimiento visual (Fase 2.A, experimental)
 
@@ -111,6 +136,18 @@ La pantalla principal es el mapa universitario (zonas, senderos e infraestructur
 «Apuntar» identifica edificios y servicios al orientar el celular, con GPS y brújula sobre los elementos ya cargados; la posición no se envía al servidor. La brújula de Android mide respecto del norte magnético: para corregirlo al norte geográfico, agregar `--dart-define=MAGNETIC_DECLINATION_DEG=<grados, positivo al este>` con el valor del modelo WMM para el campus. Sin ese valor, el rumbo se usa y se informa como magnético. Detalle: [`docs/design/UAGRM6_APUNTADO_GEOGRAFICO.md`](docs/design/UAGRM6_APUNTADO_GEOGRAFICO.md).
 
 Tests: `flutter test` · Análisis: `flutter analyze` · APK: `flutter build apk --debug`
+
+## Web
+
+Visor SIG por predio (Vue 3 + MapLibre GL JS). Usa el backend Django en marcha: Vite reenvía `/api` y `/admin` a `http://127.0.0.1:8000`, así que el navegador llama al mismo origen y no hace falta CORS.
+
+```bash
+cd web
+npm ci
+npm run dev        # http://127.0.0.1:5173 (también ?campus=MOD)
+```
+
+Tests: `npm run test` · Tipos: `npm run typecheck` · Build: `npm run build`. Detalle: [`docs/design/SIGSEVEN_W2_VISOR_WEB.md`](docs/design/SIGSEVEN_W2_VISOR_WEB.md).
 
 ## Datos
 
