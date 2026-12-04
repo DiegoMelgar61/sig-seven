@@ -139,6 +139,8 @@ La pantalla principal es el mapa universitario (zonas, senderos e infraestructur
 
 Tests: `flutter test` · Análisis: `flutter analyze` · APK: `flutter build apk --debug`
 
+Demostración técnica en el emulador Android (sensores virtuales; no sustituye la prueba física del apuntado): `flutter build apk --debug --dart-define=API_URL=http://10.0.2.2:8000`. La dirección `10.0.2.2` solo existe dentro del emulador; para un teléfono físico se compila con la IP de la PC en la red local. La APK es de depuración, no una distribución firmada. Guion y configuración de entrega: [`docs/design/SIGSEVEN_W7_ACEPTACION_FINAL.md`](docs/design/SIGSEVEN_W7_ACEPTACION_FINAL.md).
+
 ## Web
 
 Visor SIG por predio (Vue 3 + MapLibre GL JS). Usa el backend Django en marcha: Vite reenvía `/api` y `/admin` a `http://127.0.0.1:8000`, así que el navegador llama al mismo origen y no hace falta CORS.
@@ -149,7 +151,7 @@ npm ci
 npm run dev        # http://127.0.0.1:5173 (también ?campus=MOD)
 ```
 
-Tests: `npm run test` · Tipos: `npm run typecheck` · Build: `npm run build`. Detalle: [`docs/design/SIGSEVEN_W2_VISOR_WEB.md`](docs/design/SIGSEVEN_W2_VISOR_WEB.md).
+Tests: `npm run test` · Tipos: `npm run typecheck` · Build: `npm run build` · Build servido localmente: `npx vite preview` (http://127.0.0.1:4173, mismo reenvío a Django; no es un despliegue público). Detalle: [`docs/design/SIGSEVEN_W2_VISOR_WEB.md`](docs/design/SIGSEVEN_W2_VISOR_WEB.md).
 
 ## Datos
 
