@@ -74,7 +74,7 @@ class ApiClient {
       response = await request().timeout(_timeout);
     } on Exception {
       throw const ApiException(
-        'No se pudo conectar con el servidor. Revisá la conexión.',
+        'No se pudo conectar con el servidor. Revisa la conexión.',
       );
     }
     if (response.statusCode == 400) {

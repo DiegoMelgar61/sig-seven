@@ -113,6 +113,75 @@ void main() {
       expect(c.lostSelectionNotice, isNull);
     });
 
+    test(
+      'un elemento trasladado a otro campus avisa su destino sin cambiar de campus',
+      () async {
+        final server = zonedServer(['A1', 'B2']);
+        final c = CampusController(server.api);
+        await c.load();
+        c.selectZone('B2');
+        c.select(c.view.elements.single);
+        final moved = elementFeature(
+          101,
+          'Aula B2',
+          geometry: {
+            'type': 'Point',
+            'coordinates': [-63.195, -17.775],
+          },
+        );
+        (moved['properties'] as Map<String, dynamic>)['zone'] = 'A1';
+        server.routes['/api/infraestructura/elementos/'] = geoPage([moved]);
+        await c.load();
+        expect(c.activeZoneCode, 'B2'); // nunca se cambia de campus en silencio
+        expect(c.selection, isNull);
+        expect(c.lostSelectionNotice, isNull); // no fue eliminado
+        expect((c.movedSelection! as SpatialElement).zone, 'A1');
+        expect(
+          c.movedSelectionNotice,
+          'El elemento «Aula B2» ahora pertenece a otro campus: '
+          '${c.catalog.zoneByCode('A1')!.name} (A1).',
+        );
+        c.clearNotices();
+        expect(c.movedSelection, isNull);
+      },
+    );
+
+    test(
+      'una unidad reubicada en otro campus también avisa su destino',
+      () async {
+        final server = zonedServer(['A1', 'B2']);
+        final c = CampusController(server.api);
+        await c.load();
+        c.selectZone('B2');
+        c.select(c.catalog.units.firstWhere((u) => u.name == 'Facultad B2'));
+        expect(c.selection, isA<OrgUnit>());
+        // La facultad pasa a ocupar el aula de A1
+        server.routes['/api/infraestructura/unidades/'] = listPage([
+          unitJson(
+            11,
+            'Facultad B2',
+            locations: [
+              {
+                'element_id': 100,
+                'element': 'E-100',
+                'zone': 'A1',
+                'role': 'SEDE',
+              },
+            ],
+          ),
+        ]);
+        await c.load();
+        expect(c.activeZoneCode, 'B2');
+        expect(c.selection, isNull);
+        expect(c.lostSelectionNotice, isNull);
+        expect(c.movedSelectionZone?.code, 'A1');
+        expect(
+          c.movedSelectionNotice,
+          contains('ahora pertenece a otro campus'),
+        );
+      },
+    );
+
     test('si falla conserva los datos y no pasa a error', () async {
       final (server, c) = await loaded();
       final before = c.catalog;

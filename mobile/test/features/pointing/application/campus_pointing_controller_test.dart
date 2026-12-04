@@ -182,6 +182,36 @@ void main() {
     );
 
     test(
+      'al volver a la app una posición en caché previa a la sesión se marca imprecisa',
+      () async {
+        final sensors = FakeSensors();
+        final c = controller(sensors);
+        await c.start();
+        // El proveedor reentrega una lectura de hace 1 min (5 m + 84 m de marcha posible)
+        sensors.gps.add(
+          GpsFix(
+            fix.lat,
+            fix.lon,
+            accuracyM: 5,
+            time: DateTime.now().subtract(const Duration(minutes: 1)),
+          ),
+        );
+        sensors.compass.add(const CompassReading(0, accuracyDeg: 5));
+        await flush();
+        expect(c.fix!.accuracyM, greaterThan(80));
+        expect(c.result!.locationImprecise, isTrue);
+        // Una lectura nueva de la sesión recupera la identificación
+        sensors.gps.add(
+          GpsFix(fix.lat, fix.lon, accuracyM: 5, time: DateTime.now()),
+        );
+        await flush();
+        expect(c.fix!.accuracyM, 5);
+        expect(c.result!.locationImprecise, isFalse);
+        c.dispose();
+      },
+    );
+
+    test(
       'salir mientras se espera el permiso no deja sensores abiertos',
       () async {
         final sensors = FakeSensors();

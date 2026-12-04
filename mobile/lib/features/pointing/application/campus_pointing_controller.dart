@@ -66,6 +66,7 @@ class CampusPointingController extends ChangeNotifier {
   int _session = 0;
   List<SpatialElement>? _seenElements;
   String? _seenZoneCode;
+  DateTime _sessionStart = DateTime.now();
 
   bool get listening => _positions != null || _headings != null;
 
@@ -103,6 +104,7 @@ class CampusPointingController extends ChangeNotifier {
     }
     final compass = sensors.headings();
     if (compass == null) return _set(PointingPhase.compassUnavailable);
+    _sessionStart = DateTime.now();
     _positions = sensors.positions().listen(_onFix, onError: _onError);
     _headings = compass.listen(_onHeading, onError: _onError);
     _headingTimer = Timer(headingTimeout, () {
@@ -152,7 +154,8 @@ class CampusPointingController extends ChangeNotifier {
   }
 
   void _onFix(GpsFix f) {
-    fix = f;
+    // Una posición en caché previa a la sesión (p. ej. tras segundo plano) pierde precisión
+    fix = agedFix(f, _sessionStart);
     _rebuildScene();
   }
 

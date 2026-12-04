@@ -87,9 +87,9 @@ class _SearchScreenState extends State<SearchScreen> {
           child: results.isEmpty
               ? EmptyMessage(
                   _kinds.isEmpty
-                      ? 'Elegí al menos un tipo de resultado.'
+                      ? 'Elige al menos un tipo de resultado.'
                       : widget.controller.activeZoneCode == null
-                      ? 'Elija un campus en el mapa para buscar en él.'
+                      ? 'Elige un campus en el mapa para buscar en él.'
                       : _query.isEmpty
                       ? 'No hay registros cargados.'
                       : 'Sin resultados para «$_query».',

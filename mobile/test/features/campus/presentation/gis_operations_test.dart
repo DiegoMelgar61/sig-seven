@@ -240,7 +240,7 @@ void main() {
     await tester.tap(find.text('Reintentar'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Elija un campus en el mapa para ver su infraestructura.'),
+      find.text('Elige un campus en el mapa para ver su infraestructura.'),
       findsOneWidget,
     );
     campus.selectZone('MOD');

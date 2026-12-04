@@ -52,7 +52,7 @@ void main() {
     (tester) async {
       final controller = await pump(tester);
       expect(controller.activeZone, isNull);
-      expect(find.text('Elija un campus para comenzar'), findsOneWidget);
+      expect(find.text('Elige un campus para comenzar'), findsOneWidget);
       for (final code in ['CAM', 'MOD', 'VAL']) {
         expect(find.byKey(ValueKey('campus-choice-$code')), findsOneWidget);
       }
@@ -71,7 +71,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('campus-choice-MOD')));
     await tester.pumpAndSettle();
     expect(controller.activeZoneCode, 'MOD');
-    expect(find.text('Elija un campus para comenzar'), findsNothing);
+    expect(find.text('Elige un campus para comenzar'), findsNothing);
     expect(find.text('Campus: Zona MOD (MOD)'), findsOneWidget);
     expect(polylines(tester).map((p) => (p.hitValue as CampusPath).zone), [
       'MOD',
@@ -116,7 +116,7 @@ void main() {
   ) async {
     final controller = await pump(tester, server: zonedServer(['UNICA']));
     expect(controller.activeZoneCode, 'UNICA');
-    expect(find.text('Elija un campus para comenzar'), findsNothing);
+    expect(find.text('Elige un campus para comenzar'), findsNothing);
   });
 
   testWidgets('cuatro campus simulados se ofrecen todos', (tester) async {
@@ -162,7 +162,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.activeZone, isNull);
     expect(find.textContaining('El campus B2 ya no existe'), findsOneWidget);
-    expect(find.text('Elija un campus para comenzar'), findsOneWidget);
+    expect(find.text('Elige un campus para comenzar'), findsOneWidget);
     // Sin campus la ruta se cierra: ningún toque queda como origen
     expect(find.text('Origen sin elegir'), findsNothing);
   });
@@ -246,7 +246,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'aula');
       await tester.pumpAndSettle();
       expect(
-        find.text('Elija un campus en el mapa para buscar en él.'),
+        find.text('Elige un campus en el mapa para buscar en él.'),
         findsOneWidget,
       );
     },
@@ -297,7 +297,7 @@ void main() {
     expect(controller.status, LoadStatus.ready);
     expect(find.text('Reintentar'), findsNothing);
     expect(polylines(tester), isEmpty); // sin campus elegido no se dibuja nada
-    expect(find.text('Elija un campus para comenzar'), findsOneWidget);
+    expect(find.text('Elige un campus para comenzar'), findsOneWidget);
   });
 
   testWidgets('cambiar de campus limpia la ruta y los puntos elegidos', (
@@ -334,7 +334,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(
-      find.text('Elija un punto dentro del campus seleccionado.'),
+      find.text('Elige un punto dentro del campus seleccionado.'),
       findsOneWidget,
     );
     expect(route.origin, isNull);
@@ -347,7 +347,7 @@ void main() {
     await pump(tester);
     await tester.tap(find.byTooltip('Cómo llegar'));
     await tester.pumpAndSettle();
-    expect(find.text('Elija un campus para trazar una ruta.'), findsOneWidget);
+    expect(find.text('Elige un campus para trazar una ruta.'), findsOneWidget);
     expect(find.text('Calcular'), findsNothing);
   });
 
@@ -403,6 +403,37 @@ void main() {
     },
   );
 
+  testWidgets(
+    'un elemento trasladado a otro campus ofrece verlo allí de forma explícita',
+    (tester) async {
+      final server = zonedServer(['A1', 'B2']);
+      final controller = await pump(tester, server: server, zone: 'A1');
+      controller.select(controller.view.elements.single);
+      await tester.pumpAndSettle();
+      final moved = elementFeature(
+        100,
+        'Aula A1',
+        geometry: {
+          'type': 'Point',
+          'coordinates': [-63.175, -17.775],
+        },
+      );
+      (moved['properties'] as Map<String, dynamic>)['zone'] = 'B2';
+      server.routes['/api/infraestructura/elementos/'] = geoPage([moved]);
+      await tester.runAsync(controller.load);
+      await tester.pumpAndSettle();
+      expect(controller.activeZoneCode, 'A1');
+      expect(
+        find.textContaining('ahora pertenece a otro campus'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Ver en B2'));
+      await tester.pumpAndSettle();
+      expect(controller.activeZoneCode, 'B2');
+      expect((controller.selection! as SpatialElement).id, 100);
+    },
+  );
+
   group('cómo llegar', () {
     const routeUrl = '/api/infraestructura/rutas/calcular/';
 
@@ -410,11 +441,11 @@ void main() {
     Future<void> pickAndCalculate(WidgetTester tester) async {
       await tester.tap(find.byTooltip('Cómo llegar'));
       await tester.pumpAndSettle();
-      expect(find.text('Tocá el mapa para elegir el origen.'), findsOneWidget);
+      expect(find.text('Toca el mapa para elegir el origen.'), findsOneWidget);
       final map = tester.getCenter(find.byType(FlutterMap));
       await tester.tapAt(map - const Offset(40, 0));
       await tester.pumpAndSettle(const Duration(milliseconds: 400));
-      expect(find.text('Tocá el mapa para elegir el destino.'), findsOneWidget);
+      expect(find.text('Toca el mapa para elegir el destino.'), findsOneWidget);
       await tester.tapAt(map + const Offset(40, 0));
       await tester.pumpAndSettle(const Duration(milliseconds: 400));
       expect(find.text('Destino: punto en el mapa'), findsOneWidget);

@@ -42,6 +42,9 @@ class CampusController extends ChangeNotifier {
   String? lostSelectionLabel;
   bool _lostSelectionIsElement = false;
 
+  /// Registro seleccionado que sigue existiendo pero pasó a otro campus (aviso pendiente).
+  Object? movedSelection;
+
   CampusCatalog? _viewOf;
   String? _viewCode;
   CampusCatalog? _view;
@@ -149,6 +152,30 @@ class CampusController extends ChangeNotifier {
   void clearNotices() {
     lostZoneCode = null;
     lostSelectionLabel = null;
+    movedSelection = null;
+  }
+
+  /// Campus al que pasó el registro trasladado; null si no hay aviso.
+  Zone? get movedSelectionZone => switch (movedSelection) {
+    SpatialElement e => catalog.zoneByCode(e.zone),
+    CampusPath p => catalog.zoneByCode(p.zone),
+    Service s => catalog.zoneByCode(s.zone),
+    // Una unidad se ubica por sus elementos; se toma el primer campus que la aloja
+    OrgUnit u =>
+      u.locations.map((l) => catalog.zoneByCode(l.zone)).nonNulls.firstOrNull,
+    _ => null,
+  };
+
+  /// Texto del aviso por un registro trasladado de campus; null si no hay.
+  String? get movedSelectionNotice {
+    final item = movedSelection, zone = movedSelectionZone;
+    if (item == null) return null;
+    final kind = item is SpatialElement ? 'El elemento' : 'El registro';
+    // Sin campus de destino identificable se avisa igual, nunca se suelta en silencio
+    if (zone == null) {
+      return '$kind ${_labelOf(item)} ya no pertenece al campus seleccionado.';
+    }
+    return '$kind ${_labelOf(item)} ahora pertenece a otro campus: ${zone.name} (${zone.code}).';
   }
 
   /// Texto del aviso por un registro seleccionado que ya no existe; null si no hay.
@@ -210,8 +237,13 @@ class CampusController extends ChangeNotifier {
       _resolveActiveZone();
       // La selección apunta al registro nuevo; si ya no existe se avisa en vez de soltarla en silencio
       if (selection case final old?) {
-        if (next.find(old) == null && !_isLostZone(old)) _noteLost(old);
+        final fresh = next.find(old);
+        if (fresh == null && !_isLostZone(old)) _noteLost(old);
         _reconcileSelection();
+        // Sigue existiendo en otro campus: se avisa su destino, sin cambiar de campus en silencio
+        if (fresh != null && selection == null && activeZoneCode != null) {
+          movedSelection = fresh;
+        }
       }
       _filters = (
         query: elementQuery,
@@ -250,16 +282,18 @@ class CampusController extends ChangeNotifier {
 
   void _noteLost(Object item) {
     _lostSelectionIsElement = item is SpatialElement;
-    lostSelectionLabel =
-        '«${switch (item) {
-          SpatialElement e => displayName(e, e.categoryName),
-          Zone z => z.name,
-          OrgUnit u => u.name,
-          Service s => s.categoryName,
-          CampusPath p => p.name.isEmpty ? 'sendero' : p.name,
-          _ => 'seleccionado',
-        }}»';
+    lostSelectionLabel = _labelOf(item);
   }
+
+  String _labelOf(Object item) =>
+      '«${switch (item) {
+        SpatialElement e => displayName(e, e.categoryName),
+        Zone z => z.name,
+        OrgUnit u => u.name,
+        Service s => s.categoryName,
+        CampusPath p => p.name.isEmpty ? 'sendero' : p.name,
+        _ => 'seleccionado',
+      }}»';
 
   void _fail(String message, bool reloading) {
     if (_disposed) return;

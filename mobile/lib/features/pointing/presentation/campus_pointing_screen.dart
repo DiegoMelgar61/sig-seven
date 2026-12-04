@@ -170,7 +170,7 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
       PointingPhase.waitingHeading => [const _Waiting('Leyendo la brújula…')],
       PointingPhase.locationOff => [
         _Problem(
-          'Activá el GPS del celular para usar Apuntar.',
+          'Activa el GPS del celular para usar Apuntar.',
           action: 'Abrir ajustes de ubicación',
           onAction: widget.sensors.openLocationSettings,
           onRetry: _c.start,
@@ -178,14 +178,14 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
       ],
       PointingPhase.permissionDenied => [
         _Problem(
-          'Apuntar necesita tu ubicación para saber qué hay frente a vos.',
+          'Apuntar necesita tu ubicación para saber qué hay frente a ti.',
           action: 'Dar permiso',
           onAction: _c.start,
         ),
       ],
       PointingPhase.permissionBlocked => [
         _Problem(
-          'El permiso de ubicación está bloqueado. Podés habilitarlo en Ajustes.',
+          'El permiso de ubicación está bloqueado. Puedes habilitarlo en Ajustes.',
           action: 'Ajustes',
           onAction: widget.sensors.openAppSettings,
           onRetry: _c.start,
@@ -193,19 +193,19 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
       ],
       PointingPhase.compassUnavailable => [
         const _Problem(
-          'Este celular no informa su orientación (brújula). Podés buscar los edificios en el mapa o en la búsqueda.',
+          'Este celular no informa su orientación (brújula). Puedes buscar los edificios en el mapa o en la búsqueda.',
         ),
       ],
       PointingPhase.sensorError => [
         _Problem(
-          'Se perdió la señal de los sensores. Revisá que el GPS siga activo.',
+          'Se perdió la señal de los sensores. Revisa que el GPS siga activo.',
           action: 'Reintentar',
           onAction: _c.start,
         ),
       ],
       PointingPhase.noCampus => [
         _Problem(
-          'Seleccione un campus en el mapa para usar Apuntar.',
+          'Selecciona un campus en el mapa para usar Apuntar.',
           action: 'Ver mapa',
           onAction: _backToMap,
         ),
@@ -250,11 +250,11 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
       ],
       if (result.outcome == PointingOutcome.invalidHeading)
         const _Warning(
-          'La brújula no da una orientación válida. Mové el celular haciendo un 8 para calibrarla.',
+          'La brújula no da una orientación válida. Mueve el celular haciendo un 8 para calibrarla.',
         ),
       if (result.headingUnstable)
         const _Warning(
-          'Orientación inestable: sostené el celular firme o calibrá la brújula haciendo un 8.',
+          'Orientación inestable: sostén el celular firme o calibra la brújula haciendo un 8.',
         ),
       if (result.locationImprecise)
         _Warning(
@@ -282,7 +282,7 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
       if (candidates.isNotEmpty) ...[
         Text(
           result.outcome == PointingOutcome.ambiguous
-              ? 'Varios candidatos posibles: elija el correcto'
+              ? 'Varios candidatos posibles: elige el correcto'
               : result.definitive
               ? 'Estás apuntando a'
               : 'Posiblemente (sin confirmar)',

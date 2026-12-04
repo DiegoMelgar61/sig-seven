@@ -49,8 +49,8 @@ class RoutePanel extends StatelessWidget {
                 if (r.isPicking)
                   Text(
                     r.status == RouteStatus.pickingOrigin
-                        ? 'Tocá el mapa para elegir el origen.'
-                        : 'Tocá el mapa para elegir el destino.',
+                        ? 'Toca el mapa para elegir el origen.'
+                        : 'Toca el mapa para elegir el destino.',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.primary,
                     ),

@@ -43,6 +43,7 @@ class DeviceSensors {
           p.latitude,
           p.longitude,
           accuracyM: p.accuracy > 0 ? p.accuracy : null,
+          time: p.timestamp,
         ),
       );
 

@@ -176,10 +176,28 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   void _showNotices() {
     if (_c.lostZoneCode case final code?) {
       _snack(
-        'El campus $code ya no existe en el catálogo actualizado. Elija otro campus.',
+        'El campus $code ya no existe en el catálogo actualizado. Elige otro campus.',
       );
     }
     if (_c.lostSelectionNotice case final notice?) _snack(notice);
+    if ((_c.movedSelection, _c.movedSelectionNotice) case (
+      final item?,
+      final notice?,
+    )) {
+      // El cambio de campus queda en manos del usuario; sin destino conocido no hay acción
+      final zone = _c.movedSelectionZone;
+      _snack(
+        notice,
+        action: zone == null
+            ? null
+            : SnackBarAction(
+                label: 'Ver en ${zone.code}',
+                onPressed: () {
+                  if (_c.catalog.find(item) case final live?) _show(live);
+                },
+              ),
+      );
+    }
     _c.clearNotices();
   }
 
@@ -200,7 +218,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
         zoneProximity(point, zone).proximity != ZoneProximity.outside) {
       return true;
     }
-    _snack('Elija un punto dentro del campus seleccionado.');
+    _snack('Elige un punto dentro del campus seleccionado.');
     return false;
   }
 
@@ -220,7 +238,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
 
   void _openRouting() {
     if (_c.activeZone == null) {
-      _snack('Elija un campus para trazar una ruta.');
+      _snack('Elige un campus para trazar una ruta.');
       return;
     }
     _selectionIntent++;
@@ -261,7 +279,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
           zoneProximity(p, zone).proximity == ZoneProximity.outside) {
         // Nunca se crea un tramo sintético desde fuera del campus: el origen se elige a mano
         _snack(
-          'Tu ubicación está fuera del campus seleccionado. Elija el origen tocando el mapa.',
+          'Tu ubicación está fuera del campus seleccionado. Elige el origen tocando el mapa.',
         );
         return;
       }
@@ -464,7 +482,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     setState(() => _locating = true);
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        _snack('Activá el GPS del celular para ver tu ubicación.');
+        _snack('Activa el GPS del celular para ver tu ubicación.');
         return null;
       }
       var permission = await Geolocator.checkPermission();
@@ -473,7 +491,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       }
       if (permission == LocationPermission.deniedForever) {
         _snack(
-          'El permiso de ubicación está bloqueado. Podés habilitarlo en Ajustes.',
+          'El permiso de ubicación está bloqueado. Puedes habilitarlo en Ajustes.',
           action: SnackBarAction(
             label: 'Ajustes',
             onPressed: Geolocator.openAppSettings,
@@ -918,7 +936,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Elija un campus para comenzar',
+                  'Elige un campus para comenzar',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 12),

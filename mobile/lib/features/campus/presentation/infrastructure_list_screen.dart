@@ -49,7 +49,7 @@ class InfrastructureListScreen extends StatelessWidget {
             hasScrollBody: false,
             child: EmptyMessage(
               controller.activeZoneCode == null
-                  ? 'Elija un campus en el mapa para ver su infraestructura.'
+                  ? 'Elige un campus en el mapa para ver su infraestructura.'
                   : catalog.elements.isEmpty
                   ? 'Todavía no hay infraestructura levantada en el catálogo.'
                   : 'Ningún elemento coincide con el filtro.',

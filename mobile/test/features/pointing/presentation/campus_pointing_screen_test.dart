@@ -131,7 +131,7 @@ void main() {
     ]);
     await read(tester, sensors, heading: 90);
     expect(
-      find.text('Varios candidatos posibles: elija el correcto'),
+      find.text('Varios candidatos posibles: elige el correcto'),
       findsOneWidget,
     );
     expect(find.text('Aula A'), findsOneWidget);
@@ -192,7 +192,7 @@ void main() {
     sensors.access = LocationAccess.serviceOff;
     await tester.tap(find.text('Reintentar'));
     await tester.pump();
-    expect(find.textContaining('Activá el GPS'), findsOneWidget);
+    expect(find.textContaining('Activa el GPS'), findsOneWidget);
   });
 
   testWidgets('sin brújula lo informa', (tester) async {
@@ -301,7 +301,7 @@ void main() {
   ) async {
     final sensors = FakeSensors();
     final popped = await open(tester, sensors, [building], zone: () => null);
-    expect(find.textContaining('Seleccione un campus'), findsOneWidget);
+    expect(find.textContaining('Selecciona un campus'), findsOneWidget);
     expect(sensors.requests, 0);
     await tester.tap(find.text('Ver mapa'));
     await tester.pumpAndSettle();

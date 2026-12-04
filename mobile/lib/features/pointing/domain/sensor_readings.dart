@@ -10,7 +10,29 @@ class GpsFix {
   final double lat;
   final double lon;
   final double? accuracyM;
-  const GpsFix(this.lat, this.lon, {this.accuracyM});
+
+  /// Momento en que el proveedor tomó la lectura (null si no lo informa).
+  final DateTime? time;
+  const GpsFix(this.lat, this.lon, {this.accuracyM, this.time});
+}
+
+/// Velocidad peatonal de referencia (m/s) para acotar cuánto pudo moverse el usuario.
+const walkingSpeedMps = 1.4;
+
+/// Una lectura en caché anterior a [sessionStart] suma la distancia que el usuario pudo caminar desde entonces.
+/// Dentro de la sesión no se envejece: con el filtro de 1 m, sin lecturas nuevas el usuario no se movió.
+GpsFix agedFix(GpsFix fix, DateTime sessionStart) {
+  final time = fix.time, accuracy = fix.accuracyM;
+  if (time == null || accuracy == null || !time.isBefore(sessionStart)) {
+    return fix;
+  }
+  final ageS = sessionStart.difference(time).inMilliseconds / 1000;
+  return GpsFix(
+    fix.lat,
+    fix.lon,
+    accuracyM: accuracy + walkingSpeedMps * ageS,
+    time: time,
+  );
 }
 
 /// Lectura de la brújula: rumbo 0-360° (0 = norte, horario) y error estimado en grados.
