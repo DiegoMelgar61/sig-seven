@@ -42,8 +42,16 @@ export interface SpatialElement {
   zone: string;
   category: string;
   categoryName: string;
-  // Superficie informada por el backend; null si no aplica o no se midió
+  // Superficie informada por el backend (PostGIS); null si no aplica o no se midió
   areaM2: number | null;
+  // AVAILABLE / UNAVAILABLE según el backend
+  areaStatus: string;
+  // Código del elemento contenedor, si está registrado
+  parent: string | null;
+  floor: string;
+  // Fecha ISO de captura del registro; vacía si no se informó
+  capturedAt: string;
+  notes: string;
   // null = pendiente de levantamiento: no se dibuja, pero sigue en el catálogo
   geometry: Geometry | null;
   provenance: Provenance;
@@ -231,6 +239,11 @@ export function parseElements(collection: unknown): Parsed<SpatialElement> {
       category: text(props.category),
       categoryName: text(props.category_name),
       areaM2: finite(props.area_m2) ? props.area_m2 : null,
+      areaStatus: text(props.area_status),
+      parent: text(props.parent) || null,
+      floor: text(props.floor),
+      capturedAt: text(props.captured_at),
+      notes: text(props.notes),
       geometry,
       provenance: provenance(props),
     };

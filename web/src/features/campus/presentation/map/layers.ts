@@ -7,7 +7,7 @@ import { OTHER_GROUP, type CategoryIndex } from '../../domain/classification';
 import { labelCandidates, TIER_MIN_ZOOM, type LabelTier } from '../../domain/labels';
 import type { LayerVisibility } from '../../domain/layer_filters';
 import { buildMask } from '../../domain/mask';
-import type { Geometry } from '../../domain/models';
+import type { Geometry, SpatialElement } from '../../domain/models';
 
 export const COLORS = {
   exterior: '#dfe3e8',
@@ -18,6 +18,8 @@ export const COLORS = {
   footpath: '#2e7d32',
   labelInk: '#33291f',
   halo: '#ffffff',
+  // Color de selección aprobado (mismo que la app móvil)
+  selection: '#ff8f00',
 };
 
 export interface GroupStyle {
@@ -59,6 +61,20 @@ export function glyphsUrl(origin = window.location.origin, base: string = import
 
 export const SOURCES = ['campus', 'mask', 'element-areas', 'element-lines', 'element-points', 'paths', 'labels'] as const;
 export type SourceId = (typeof SOURCES)[number];
+// Fuente propia del resaltado: no depende de los filtros de capas, así se ve aunque la categoría esté oculta
+export const SELECTION_SOURCE = 'selection';
+
+// Capas donde un clic selecciona un elemento. queryRenderedFeatures devuelve primero lo dibujado encima,
+// así la prioridad es determinista (etiqueta o punto > línea > edificio > área de suelo) y lo oculto no se toca
+export const SELECTABLE_LAYERS = [
+  'areas-ground-fill',
+  'areas-fill',
+  'element-lines',
+  'element-points',
+  'labels-minor',
+  'labels-points',
+  'labels-major',
+];
 
 interface Feature {
   type: 'Feature';
@@ -195,6 +211,42 @@ const LAYERS: LayerSpecification[] = [
       'circle-stroke-width': 1.2,
     },
   },
+  // Resaltado de la selección: sobre los elementos y bajo la máscara
+  {
+    id: 'selection-fill',
+    type: 'fill',
+    source: SELECTION_SOURCE,
+    filter: ['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]],
+    paint: { 'fill-color': COLORS.selection, 'fill-opacity': 0.22 },
+  },
+  {
+    id: 'selection-casing',
+    type: 'line',
+    source: SELECTION_SOURCE,
+    filter: ['!', ['in', ['geometry-type'], ['literal', ['Point', 'MultiPoint']]]],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': zoomed(4, 7) },
+  },
+  {
+    id: 'selection-line',
+    type: 'line',
+    source: SELECTION_SOURCE,
+    filter: ['!', ['in', ['geometry-type'], ['literal', ['Point', 'MultiPoint']]]],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': COLORS.selection, 'line-width': zoomed(2, 4) },
+  },
+  {
+    id: 'selection-point',
+    type: 'circle',
+    source: SELECTION_SOURCE,
+    filter: ['in', ['geometry-type'], ['literal', ['Point', 'MultiPoint']]],
+    paint: {
+      'circle-color': 'rgba(255, 143, 0, 0.25)',
+      'circle-radius': zoomed(9, 14),
+      'circle-stroke-color': COLORS.selection,
+      'circle-stroke-width': 3,
+    },
+  },
   { id: 'mask', type: 'fill', source: 'mask', paint: { 'fill-color': COLORS.exterior, 'fill-antialias': false } },
   { id: 'campus-boundary', type: 'line', source: 'campus', paint: { 'line-color': COLORS.boundary, 'line-width': 2 } },
   label('minor', 'labels-minor', {}),
@@ -213,7 +265,7 @@ export function baseStyle(): StyleSpecification {
   return {
     version: 8,
     glyphs: glyphsUrl(),
-    sources: Object.fromEntries(SOURCES.map((id) => [id, { ...empty }])),
+    sources: Object.fromEntries([...SOURCES, SELECTION_SOURCE].map((id) => [id, { ...empty }])),
     layers: LAYERS,
   };
 }
@@ -271,4 +323,9 @@ export function sourceData(catalog: CampusCatalog, index: CategoryIndex): Record
     ),
     labels: collection(labels),
   };
+}
+
+// Geometría del elemento seleccionado (todas las partes de un multipolígono); vacía si no hay selección o ubicación
+export function selectionData(element: SpatialElement | null): FeatureCollection {
+  return collection(element?.geometry ? [{ type: 'Feature', id: element.id, geometry: element.geometry, properties: {} }] : []);
 }

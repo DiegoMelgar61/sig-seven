@@ -36,12 +36,16 @@ const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').tr
 // Descripciones genéricas asignadas por la importación (no son nombres propios); se repiten entre campus
 const GENERIC_NAMES = new Set(['porton de acceso al predio']);
 
+// Registro sin nombre propio: vacío, «sin nombre» o con la referencia OSM como nombre (la ficha lo trata como pendiente)
+export function isUnnamed(name: string): boolean {
+  const folded = fold(name);
+  return !folded || /\b(way|node|relation)\/\d+/.test(folded) || folded.includes('sin nombre');
+}
+
 // Rechaza nombres de relleno de la importación y nombres que solo repiten la categoría
 export function isInformativeName(name: string, categoryName = ''): boolean {
   const folded = fold(name);
-  if (!folded) return false;
-  if (/\b(way|node|relation)\/\d+/.test(folded)) return false;
-  if (folded.includes('sin nombre')) return false;
+  if (isUnnamed(name)) return false;
   if (GENERIC_NAMES.has(folded)) return false;
   return folded !== fold(categoryName);
 }

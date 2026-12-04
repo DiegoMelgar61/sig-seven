@@ -4,12 +4,16 @@
 import { describe, expect, it } from 'vitest';
 import { ApiClient } from '../../src/core/api_client';
 import { createCampusApi } from '../../src/features/campus/data/campus_api';
+import { categoryOptions, filterRows, NO_FILTERS, tableTotals } from '../../src/features/campus/domain/attribute_table';
 import { cameraLimits, geometryBounds, maskOuterBounds } from '../../src/features/campus/domain/bounds';
 import { summarize } from '../../src/features/campus/domain/catalog';
 import { buildCategoryIndex, classify, OTHER_GROUP } from '../../src/features/campus/domain/classification';
-import { GLYPH_RANGES, labelCandidates } from '../../src/features/campus/domain/labels';
+import { GLYPH_RANGES, isUnnamed, labelCandidates } from '../../src/features/campus/domain/labels';
+import { ALL_VISIBLE } from '../../src/features/campus/domain/layer_filters';
 import { buildMask } from '../../src/features/campus/domain/mask';
 import type { AreaGeometry, Position, Ring } from '../../src/features/campus/domain/models';
+import { servicesOf, unitsOf } from '../../src/features/campus/domain/relations';
+import { searchElements } from '../../src/features/campus/domain/search';
 import { maskCovers } from '../features/campus/domain/mask_support';
 
 const DEV = import.meta.env.SIG_DEV_API as string | undefined;
@@ -126,5 +130,59 @@ describe.skipIf(!DEV)('DEV: cartografía temática (W3)', () => {
       }
     }
     expect(unnamed).toBe(88);
+  });
+});
+
+describe.skipIf(!DEV)('DEV: consulta de infraestructura (W4)', () => {
+  const api = createCampusApi(new ApiClient({ baseUrl: DEV, timeoutMs: 30000 }));
+  const load = async (code: string) => api.catalog((await api.zones()).items.find((z) => z.code === code)!);
+
+  it('Módulo 243: búsqueda sin acentos, superficie de la API y procedencia importada', async () => {
+    const index = buildCategoryIndex(await api.categories());
+    const mod = await load('MOD');
+    const hit = searchElements(mod.elements, 'modulo 243', index)[0]!.element;
+    expect([hit.id, hit.code, hit.category, hit.areaStatus]).toEqual([41, 'OSM-W250729567', 'EDIFICIO', 'AVAILABLE']);
+    expect(hit.areaM2).toBeCloseTo(991.85, 2);
+    expect([hit.provenance.verificationStatus, hit.provenance.sourceRef, hit.provenance.sourceVersion]).toEqual(['IMPORTADO', 'way/250729567', '9']);
+    expect(hit.capturedAt).not.toBe('');
+  });
+
+  it('edificio sin nombre, puntos sin superficie y totales que no convierten null en 0', async () => {
+    for (const code of ['CAM', 'MOD', 'VAL']) {
+      const catalog = await load(code);
+      expect(catalog.elements.filter((e) => e.geometry?.type === 'Point').every((e) => e.areaM2 === null), code).toBe(true);
+      const rows = filterRows(catalog.elements, buildCategoryIndex(await api.categories()), ALL_VISIBLE, NO_FILTERS).rows;
+      const totals = tableTotals(rows);
+      expect(totals.rows, code).toBe(BASELINE[code]!.elements);
+      expect(totals.withArea, code).toBe(catalog.elements.filter((e) => e.areaStatus === 'AVAILABLE' && e.areaM2 !== null).length);
+      expect(totals.withArea + totals.withoutArea, code).toBe(totals.rows);
+    }
+    const unnamed = (await load('MOD')).elements.concat((await load('CAM')).elements, (await load('VAL')).elements).find((e) => e.id === 187)!;
+    expect(isUnnamed(unnamed.name)).toBe(true);
+    expect(unnamed.areaM2).toBeCloseTo(248.165, 2);
+  });
+
+  it('categorías definidas sin registros en un predio aparecen con conteo 0', async () => {
+    const index = buildCategoryIndex(await api.categories());
+    const val = await load('VAL');
+    const options = categoryOptions(index, val.elements);
+    expect(options.length).toBe(index.byCode.size);
+    expect(options.some((o) => o.count === 0)).toBe(true);
+  });
+
+  it('unidades y servicios: vínculos por id explícito y sin mezclar predios', async () => {
+    const units = await api.units();
+    expect(units).toHaveLength(18);
+    expect(unitsOf(166, units).map((l) => l.unit.code)).toEqual(['FAC_EXACTAS']);
+    expect(unitsOf(158, units).map((l) => l.unit.code)).toEqual(['FAC_AGRICOLAS']);
+    const counts: Record<string, number> = {};
+    for (const code of ['CAM', 'MOD', 'VAL']) {
+      const services = await api.services(code);
+      const ids = new Set((await load(code)).elements.map((e) => e.id));
+      expect(services.every((s) => s.zone === code && ids.has(s.elementId)), code).toBe(true);
+      counts[code] = services.length;
+    }
+    expect(counts).toEqual({ CAM: 2, MOD: 1, VAL: 0 });
+    expect(servicesOf(169, await api.services('MOD')).map((s) => s.category)).toEqual(['PARQUEO']);
   });
 });

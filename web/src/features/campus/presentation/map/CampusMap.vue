@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Único componente que carga maplibre-gl: dibuja el predio activo, su máscara y aplica el encuadre y los límites.
 // La visibilidad temática se aplica con setFilter: no recrea el mapa ni vuelve a cargar los datos.
+// La selección (W4) se resalta en una fuente propia y se encuadra a pedido (frameToken); el clic solo emite el id.
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Map as MapLibreMap, NavigationControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 // MapLibre busca su worker junto a su propio módulo; Vite lo reempaqueta, así que se publica el worker como
@@ -11,10 +12,18 @@ import { geometryBounds, MAX_ZOOM, type BBox } from '../../domain/bounds';
 import { summarize, type CampusCatalog } from '../../domain/catalog';
 import type { CategoryIndex } from '../../domain/classification';
 import type { LayerVisibility } from '../../domain/layer_filters';
-import { frameCampus, refreshLimits, type CameraTarget } from './camera';
-import { baseStyle, layerFilters, sourceData, SOURCES } from './layers';
+import type { SpatialElement } from '../../domain/models';
+import { frameCampus, frameElement, refreshLimits, type CameraTarget, type ElementCameraTarget } from './camera';
+import { baseStyle, layerFilters, SELECTABLE_LAYERS, SELECTION_SOURCE, selectionData, sourceData, SOURCES } from './layers';
 
-const props = defineProps<{ catalog: CampusCatalog; index: CategoryIndex; visibility: LayerVisibility }>();
+const props = defineProps<{
+  catalog: CampusCatalog;
+  index: CategoryIndex;
+  visibility: LayerVisibility;
+  selected: SpatialElement | null;
+  frameToken: number;
+}>();
+const emit = defineEmits<{ select: [id: number] }>();
 
 type MapState = 'starting' | 'ready' | 'unsupported' | 'failed';
 const state = ref<MapState>('starting');
@@ -27,6 +36,8 @@ let frameRequest = 0;
 let bbox: BBox | null = null;
 // El encuadre espera a que el contenedor tenga tamaño real
 let framePending = false;
+let elementRequest = 0;
+let elementPending = false;
 
 // MapLibre 6 exige WebGL2
 function webglAvailable(): boolean {
@@ -64,7 +75,36 @@ function onResize(): void {
     map.resize();
     if (framePending) frame();
     else if (bbox) refreshLimits(camera(), bbox);
+    if (elementPending) frameSelected();
   });
+}
+
+function showSelection(): void {
+  if (!map || state.value !== 'ready') return;
+  map.getSource<GeoJSONSource>(SELECTION_SOURCE)?.setData(selectionData(props.selected));
+}
+
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+// Espera un cuadro: la ficha recién abierta cambia el tamaño del mapa y el encuadre debe usar el tamaño nuevo
+function frameSelected(): void {
+  elementPending = !!props.selected?.geometry;
+  if (!map || state.value !== 'ready' || !elementPending) return;
+  cancelAnimationFrame(elementRequest);
+  elementRequest = requestAnimationFrame(() => {
+    if (!map) return;
+    map.resize();
+    if (bbox) refreshLimits(camera(), bbox);
+    const geometry = props.selected?.geometry ?? null;
+    elementPending = !!geometry && !frameElement(map as unknown as ElementCameraTarget, geometry, reducedMotion() ? 0 : 450);
+  });
+}
+
+// Solo capas efectivamente dibujadas: un elemento oculto por los filtros no se selecciona por accidente
+function hitAt(point: { x: number; y: number }): number | null {
+  if (!map || state.value !== 'ready') return null;
+  const hit = map.queryRenderedFeatures([point.x, point.y], { layers: SELECTABLE_LAYERS }).find((f) => typeof f.id === 'number');
+  return hit ? (hit.id as number) : null;
 }
 
 onMounted(() => {
@@ -94,6 +134,16 @@ onMounted(() => {
     state.value = 'ready';
     applyVisibility();
     render();
+    showSelection();
+    // Selección llegada antes que el mapa (enlace directo)
+    if (props.selected) frameSelected();
+  });
+  map.on('click', (event) => {
+    const id = hitAt(event.point);
+    if (id !== null) emit('select', id);
+  });
+  map.on('mousemove', (event) => {
+    if (map) map.getCanvas().style.cursor = hitAt(event.point) !== null ? 'pointer' : '';
   });
   map.on('webglcontextlost', () => {
     state.value = 'failed';
@@ -106,9 +156,12 @@ onMounted(() => {
 
 watch([() => props.catalog, () => props.index], render);
 watch(() => props.visibility, applyVisibility);
+watch(() => props.selected, showSelection);
+watch(() => props.frameToken, frameSelected);
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(frameRequest);
+  cancelAnimationFrame(elementRequest);
   observer?.disconnect();
   map?.remove();
   map = null;

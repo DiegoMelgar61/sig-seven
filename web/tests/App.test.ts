@@ -1,11 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App.vue';
 import { ApiError } from '../src/core/api_client';
 import { useCampusCatalog } from '../src/features/campus/application/useCampusCatalog';
+import { useRelations } from '../src/features/campus/application/useRelations';
+import { useSearch } from '../src/features/campus/application/useSearch';
+import { useSelection } from '../src/features/campus/application/useSelection';
 import type { CampusApi } from '../src/features/campus/data/campus_api';
 import type { CampusCatalog } from '../src/features/campus/domain/catalog';
 import { parseElements, parseZones } from '../src/features/campus/domain/models';
+import type { Service, Unit } from '../src/features/campus/domain/relations';
 import { elementFeature, page, polygon, zoneFeature, zonesBody } from './fixtures';
 
 const ZONES = parseZones(zonesBody(zoneFeature(1, 'CAM'), zoneFeature(2, 'MOD'))).items;
@@ -14,8 +18,33 @@ const CATEGORIES = [
   { code: 'EDIFICIO', name: 'Edificio', parent: 'EDIFICACION', geometryKind: 'POLYGON' },
 ];
 const ELEMENTS = parseElements(page([elementFeature(1, 'CAM', polygon()), elementFeature(2, 'CAM', null)])).items;
+const UNITS: Unit[] = [
+  {
+    id: 1,
+    code: 'FAC_X',
+    name: 'Facultad X',
+    unitType: 'FACULTAD',
+    verificationStatus: 'IMPORTADO',
+    locations: [{ elementId: 1, zone: 'CAM', role: 'OTRO', reference: '' }],
+  },
+];
+const SERVICES: Service[] = [{ id: 1, elementId: 1, zone: 'CAM', category: 'SANITARIO', categoryName: 'Sanitario', schedule: '' }];
 
-function build(options: { url?: string | null; catalog?: (code: string) => Promise<CampusCatalog>; zones?: () => Promise<unknown>; categoriesFail?: boolean } = {}) {
+function memoryUrl(initial: string | null = null) {
+  const state = { value: initial };
+  return { state, url: { read: () => state.value, write: (v: string) => void (state.value = v), remove: () => void (state.value = null) } };
+}
+
+interface BuildOptions {
+  url?: string | null;
+  elemento?: string | null;
+  catalog?: (code: string) => Promise<CampusCatalog>;
+  zones?: () => Promise<unknown>;
+  categoriesFail?: boolean;
+  unitsFail?: () => boolean;
+}
+
+function build(options: BuildOptions = {}) {
   const requested: string[] = [];
   const api: CampusApi = {
     zones: (options.zones ?? (async () => ({ items: ZONES, rejected: 0 }))) as CampusApi['zones'],
@@ -28,21 +57,39 @@ function build(options: { url?: string | null; catalog?: (code: string) => Promi
       requested.push(zone.code);
       return options.catalog ? options.catalog(zone.code) : Promise.resolve({ zone, elements: ELEMENTS, paths: [], rejected: 0 });
     },
+    units: async () => {
+      if (options.unitsFail?.()) throw new ApiError('network', 'x');
+      return UNITS;
+    },
+    services: async (zone) => SERVICES.filter((s) => s.zone === zone),
   };
   const catalog = useCampusCatalog(api, { read: () => options.url ?? null, write: () => {} });
+  const element = memoryUrl(options.elemento ?? null);
+  const selection = useSelection(catalog, element.url);
+  const relations = useRelations(api);
+  const search = useSearch({ api, zones: catalog.zones, active: catalog.active, index: catalog.index });
   // El mapa real necesita WebGL: aquí se reemplaza por un doble que muestra el predio recibido
   const wrapper = mount(App, {
-    props: { catalog },
+    props: { catalog, selection, relations, search },
+    attachTo: document.body,
     global: {
       stubs: {
         CampusMap: {
-          props: ['catalog', 'index', 'visibility'],
-          template: '<div class="map-stub" :data-hidden="[...visibility.hiddenGroups].join()">{{ catalog.zone.code }}</div>',
+          name: 'MapStub',
+          props: ['catalog', 'index', 'visibility', 'selected', 'frameToken'],
+          emits: ['select'],
+          template:
+            '<div class="map-stub" :data-hidden="[...visibility.hiddenGroups].join()" :data-selected="selected?.id" :data-frame="frameToken">{{ catalog.zone.code }}</div>',
         },
       },
     },
   });
-  return { wrapper, catalog, requested };
+  const boot = async () => {
+    await catalog.start();
+    selection.restoreFromUrl();
+    await flushPromises();
+  };
+  return { wrapper, catalog, selection, requested, element: element.state, boot };
 }
 
 describe('App', () => {
@@ -151,5 +198,223 @@ describe('App', () => {
     expect(wrapper.find('.layer-panel [data-group="OTROS"]').text()).toContain('Otras categorías');
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe('App · consulta de infraestructura (W4)', () => {
+  const MOD_ELEMENTS = parseElements(page([elementFeature(30, 'MOD', polygon(), { name: 'Aula Magna' })])).items;
+  const byZone = async (code: string): Promise<CampusCatalog> => ({
+    zone: ZONES.find((z) => z.code === code)!,
+    elements: code === 'CAM' ? ELEMENTS : MOD_ELEMENTS,
+    paths: [],
+    rejected: 0,
+  });
+  const map = (wrapper: ReturnType<typeof build>['wrapper']) => wrapper.findComponent({ name: 'MapStub' });
+  // jsdom no implementa scrollIntoView; se registra quién se desplaza
+  const scrolled: string[] = [];
+  beforeEach(() => {
+    scrolled.length = 0;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute('data-id') ?? this.id);
+    };
+  });
+
+  it('clic en el mapa: ficha con siete secciones, fila resaltada, URL y encuadre', async () => {
+    const { wrapper, boot, element } = build({ url: 'CAM' });
+    await boot();
+    await wrapper.find('.attribute-table .toggle').trigger('click');
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    const panel = wrapper.find('.info-panel');
+    expect(panel.find('h2').text()).toBe('Elemento 1');
+    expect(panel.findAll('section[data-section]').map((s) => s.attributes('data-section'))).toEqual([
+      'identification', 'classification', 'location', 'geography', 'units', 'services', 'provenance',
+    ]);
+    expect(panel.find('[data-flag="provisional"]').text()).toContain('Dato importado, sin verificar en campo');
+    expect(panel.text()).toContain('Santa Cruz de la Sierra');
+    expect(panel.text()).toContain('Facultad X');
+    expect(panel.text()).toContain('Sanitario');
+    expect(wrapper.find('tr[data-id="1"]').classes()).toContain('selected');
+    expect(map(wrapper).attributes('data-selected')).toBe('1');
+    expect(map(wrapper).attributes('data-frame')).toBe('1');
+    expect(element.value).toBe('1');
+    wrapper.unmount();
+  });
+
+  it('cerrar con ✕ o Escape limpia la selección y la URL', async () => {
+    const { wrapper, boot, element } = build({ url: 'CAM' });
+    await boot();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    await wrapper.find('.info-panel .close').trigger('click');
+    expect(wrapper.find('.info-panel').exists()).toBe(false);
+    expect(element.value).toBeNull();
+
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushPromises();
+    expect(wrapper.find('.info-panel').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('enlace directo válido abre la ficha; uno inexistente avisa sin mostrar datos', async () => {
+    const ok = build({ url: 'CAM', elemento: '1' });
+    await ok.boot();
+    expect(ok.wrapper.find('.info-panel h2').text()).toBe('Elemento 1');
+    ok.wrapper.unmount();
+
+    const bad = build({ url: 'CAM', elemento: '999' });
+    await bad.boot();
+    expect(bad.wrapper.find('.info-panel').exists()).toBe(false);
+    expect(bad.wrapper.text()).toContain('El elemento «999» no existe en Predio CAM');
+    expect(bad.element.value).toBeNull();
+    bad.wrapper.unmount();
+  });
+
+  it('búsqueda con teclado: elemento sin geometría abre la ficha sin mover la cámara', async () => {
+    const { wrapper, boot } = build({ url: 'CAM' });
+    await boot();
+    const input = wrapper.find('#search-input');
+    await input.setValue('  ELEMENTO   2 ');
+    await input.trigger('keydown', { key: 'ArrowDown' });
+    expect(wrapper.find('[role="option"][aria-selected="true"]').text()).toContain('Elemento 2');
+    await input.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    const panel = wrapper.find('.info-panel');
+    expect(panel.find('[data-flag="unlocated"]').text()).toContain('Ubicación pendiente de levantamiento');
+    expect((panel.find('.frame').element as HTMLButtonElement).disabled).toBe(true);
+    expect(map(wrapper).attributes('data-frame')).toBe('1');
+    // Con la lista ya cerrada, Escape en el buscador cierra la ficha
+    input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('.info-panel').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('búsqueda sin resultados muestra un estado vacío', async () => {
+    const { wrapper, boot } = build({ url: 'CAM' });
+    await boot();
+    await wrapper.find('#search-input').setValue('zzz');
+    expect(wrapper.text()).toContain('Sin resultados para «zzz»');
+    wrapper.unmount();
+  });
+
+  it('fila de la tabla selecciona; un filtro que la excluye se avisa en ficha y tabla', async () => {
+    const { wrapper, boot } = build({ url: 'CAM' });
+    await boot();
+    await wrapper.find('.attribute-table .toggle').trigger('click');
+    await wrapper.find('tr[data-id="1"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.info-panel h2').text()).toBe('Elemento 1');
+    const geometry = wrapper.findAll('.attribute-table select')[2]!;
+    await geometry.setValue('unlocated');
+    expect(wrapper.findAll('tbody tr').map((r) => r.attributes('data-id'))).toEqual(['2']);
+    expect(wrapper.find('[data-flag="table"]').exists()).toBe(true);
+    expect(wrapper.find('[data-note="selected"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('categoría oculta: la búsqueda la selecciona, la ficha lo explica y el filtro de capas se mantiene', async () => {
+    const { wrapper, boot } = build({ url: 'CAM' });
+    await boot();
+    await wrapper.find('.layer-panel [data-group="EDIFICACION"] input').trigger('change');
+    await wrapper.find('.attribute-table .toggle').trigger('click');
+    expect(wrapper.find('[data-note="layers"]').text()).toContain('2 elementos de capas ocultas');
+    await wrapper.find('#search-input').setValue('elemento 1');
+    await wrapper.find('[role="option"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-flag="hidden"]').exists()).toBe(true);
+    expect(map(wrapper).attributes('data-hidden')).toBe('EDIFICACION');
+    expect(map(wrapper).attributes('data-selected')).toBe('1');
+    wrapper.unmount();
+  });
+
+  it('un fallo de unidades queda en su sección y se puede reintentar', async () => {
+    let fail = true;
+    const { wrapper, boot } = build({ url: 'CAM', unitsFail: () => fail });
+    await boot();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    const units = wrapper.find('[data-section="units"]');
+    expect(units.text()).toContain('No se pudieron cargar las unidades vinculadas');
+    expect(wrapper.find('[data-section="services"]').text()).toContain('Sanitario');
+    fail = false;
+    await units.find('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-section="units"]').text()).toContain('Facultad X');
+    wrapper.unmount();
+  });
+
+  it('cambiar de campus cierra la ficha del predio anterior', async () => {
+    const { wrapper, boot, element } = build({ url: 'CAM', catalog: byZone });
+    await boot();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    await wrapper.find('#campus-header').setValue('MOD');
+    await flushPromises();
+    expect(map(wrapper).text()).toBe('MOD');
+    expect(wrapper.find('.info-panel').exists()).toBe(false);
+    expect(element.value).toBeNull();
+    wrapper.unmount();
+  });
+
+  it('resultado de otro campus: cambia de predio, selecciona y abre la ficha', async () => {
+    const { wrapper, boot, element, requested } = build({ url: 'CAM', catalog: byZone });
+    await boot();
+    await wrapper.find('.search .scope input').setValue(true);
+    await wrapper.find('#search-input').setValue('aula');
+    await flushPromises();
+    const option = wrapper.find('[role="option"]');
+    expect(option.text()).toContain('Ver en Predio MOD');
+    expect(requested).toEqual(['CAM', 'MOD']);
+    await option.trigger('click');
+    await flushPromises();
+    expect(map(wrapper).text()).toBe('MOD');
+    expect(wrapper.find('.info-panel h2').text()).toBe('Aula Magna');
+    expect(element.value).toBe('30');
+    wrapper.unmount();
+  });
+
+  it('selección desde el mapa: la tabla abierta desplaza la fila; plegada no se abre sola', async () => {
+    const { wrapper, boot } = build({ url: 'CAM' });
+    await boot();
+    map(wrapper).vm.$emit('select', 2);
+    await flushPromises();
+    expect(wrapper.find('.attribute-table').classes()).not.toContain('expanded');
+    expect(scrolled).toEqual([]);
+    await wrapper.find('.attribute-table .toggle').trigger('click');
+    await flushPromises();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    expect(scrolled.at(-1)).toBe('1');
+    expect(wrapper.find('tr.selected').attributes('data-id')).toBe('1');
+    wrapper.unmount();
+  });
+
+  it('Escape en un filtro de la tabla no cierra la ficha; al cerrar, el foco vuelve a quien la abrió', async () => {
+    const { wrapper, boot } = build({ url: 'CAM' });
+    await boot();
+    await wrapper.find('.attribute-table .toggle').trigger('click');
+    const row = wrapper.find('tr[data-id="1"]');
+    (row.element as HTMLElement).focus();
+    await row.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    const filter = wrapper.find('.attribute-table .filters input[type="search"]');
+    filter.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('.info-panel').exists()).toBe(true);
+    await wrapper.find('.info-panel .close').trigger('click');
+    expect(document.activeElement?.getAttribute('data-id')).toBe('1');
+    wrapper.unmount();
+  });
+
+  it('el aviso de id inexistente se puede cerrar', async () => {
+    const { wrapper, boot } = build({ url: 'CAM', elemento: '999' });
+    await boot();
+    const notice = wrapper.findAll('.notice').find((n) => n.text().includes('«999»'))!;
+    await notice.find('button').trigger('click');
+    expect(wrapper.text()).not.toContain('«999»');
+    wrapper.unmount();
   });
 });

@@ -21,14 +21,21 @@ export interface UrlState {
   write(code: string): void;
 }
 
-export function browserUrlState(param = 'campus'): UrlState {
+export interface UrlParam extends UrlState {
+  remove(): void;
+}
+
+// Un parámetro de la URL; se actualiza con replaceState, sin recargar la página
+export function browserUrlState(param = 'campus'): UrlParam {
+  const update = (change: (params: URLSearchParams) => void) => {
+    const url = new URL(window.location.href);
+    change(url.searchParams);
+    window.history.replaceState(window.history.state, '', url);
+  };
   return {
     read: () => new URLSearchParams(window.location.search).get(param)?.trim().toUpperCase() || null,
-    write: (code) => {
-      const url = new URL(window.location.href);
-      url.searchParams.set(param, code);
-      window.history.replaceState(window.history.state, '', url);
-    },
+    write: (code) => update((p) => p.set(param, code)),
+    remove: () => update((p) => p.delete(param)),
   };
 }
 

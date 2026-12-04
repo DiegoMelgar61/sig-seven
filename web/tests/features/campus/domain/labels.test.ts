@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isUnnamed,
   interiorPoint,
   isInformativeName,
   labelCandidates,
@@ -113,5 +114,14 @@ describe('candidatos y niveles por zoom', () => {
     // MultiPolygon: la parte mayor
     const multi = { type: 'MultiPolygon' as const, coordinates: [[square(0, 0, 1)], [square(10, 10, 4)]] };
     expect(interiorPoint(multi)).toEqual([12, 12]);
+  });
+});
+
+describe('registros sin nombre propio', () => {
+  it('vacío, referencia OSM o «sin nombre» cuentan como sin nombre; un nombre real no', () => {
+    expect(isUnnamed('')).toBe(true);
+    expect(isUnnamed('way/1210825958')).toBe(true);
+    expect(isUnnamed('Edificio sin nombre en OSM (way/1210825958)')).toBe(true);
+    expect(isUnnamed('Módulo 243')).toBe(false);
   });
 });

@@ -25,6 +25,8 @@ function setup(codes: string[], initialUrl: string | null = null, options: { zon
     categories: async () => [],
     catalog: (zone, signal) =>
       new Promise((resolve, reject) => requests.push({ zone: zone.code, signal, resolve, reject })),
+    units: async () => [],
+    services: async () => [],
   };
   const writes: string[] = [];
   const url: UrlState = { read: () => initialUrl, write: (code) => writes.push(code) };

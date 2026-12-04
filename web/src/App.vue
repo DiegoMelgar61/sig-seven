@@ -1,20 +1,73 @@
 <script setup lang="ts">
-// Composición del visor: encabezado con selector, avisos de estado, panel de capas y mapa del predio activo.
-import { computed, onBeforeUnmount } from 'vue';
+// Composición del visor: encabezado (selector, búsqueda, estado), capas a la izquierda, mapa, ficha a la derecha y tabla abajo.
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { CampusCatalogState } from './features/campus/application/useCampusCatalog';
 import { useMapLayers } from './features/campus/application/useMapLayers';
+import type { RelationsState } from './features/campus/application/useRelations';
+import type { SearchResult, SearchState } from './features/campus/application/useSearch';
+import type { SelectionState } from './features/campus/application/useSelection';
+import { categoryOptions, filterRows, NO_FILTERS, type TableFilters } from './features/campus/domain/attribute_table';
 import { classify, countPathTypes } from './features/campus/domain/classification';
-import { legendFor } from './features/campus/domain/layer_filters';
+import { isElementVisible, legendFor } from './features/campus/domain/layer_filters';
+import { servicesOf, unitsOf } from './features/campus/domain/relations';
+import AttributeTable from './features/campus/presentation/AttributeTable.vue';
 import CampusPicker from './features/campus/presentation/CampusPicker.vue';
+import InfoPanel from './features/campus/presentation/InfoPanel.vue';
 import LayerPanel from './features/campus/presentation/LayerPanel.vue';
 import CampusMap from './features/campus/presentation/map/CampusMap.vue';
 import { GROUP_ORDER } from './features/campus/presentation/map/layers';
+import SearchBox from './features/campus/presentation/SearchBox.vue';
 
-const props = defineProps<{ catalog: CampusCatalogState }>();
+const props = defineProps<{
+  catalog: CampusCatalogState;
+  selection: SelectionState;
+  relations: RelationsState;
+  search: SearchState;
+}>();
 const { boot, zones, sedes, index, active, pending, failure, unknownCode, summary, selectedCode, select, retry, dispose } =
   props.catalog;
+const { element: selected, frameToken, missing } = props.selection;
 const layers = useMapLayers();
 const visibility = layers.visibility;
+
+// Tabla: filtros propios más la visibilidad de capas del mapa (W3)
+const tableFilters = ref<TableFilters>({ ...NO_FILTERS });
+const table = computed(() =>
+  active.value ? filterRows(active.value.elements, index.value, visibility.value, tableFilters.value) : { rows: [], hiddenByLayers: 0 },
+);
+const options = computed(() => (active.value ? categoryOptions(index.value, active.value.elements) : []));
+
+// Ficha: todo se deriva del elemento seleccionado y del catálogo vigente
+const hiddenInMap = computed(() => {
+  const e = selected.value;
+  return !!e && !isElementVisible(visibility.value, index.value.rootOf(e.category), e.category);
+});
+const excludedFromTable = computed(() => !!selected.value && !table.value.rows.some((r) => r.id === selected.value!.id));
+const container = computed(() => {
+  const code = selected.value?.parent;
+  return code ? (active.value?.elements.find((e) => e.code === code) ?? null) : null;
+});
+const sedeName = computed(() => sedes.value.find((s) => active.value && s.zones.includes(active.value.zone.code))?.name ?? '');
+const units = computed(() => {
+  const slot = props.relations.units.value;
+  return { status: slot.status, items: selected.value ? unitsOf(selected.value.id, slot.data) : [] };
+});
+const services = computed(() => {
+  const slot = props.relations.servicesFor(selected.value?.zone ?? '');
+  return { status: slot.status, items: selected.value ? servicesOf(selected.value.id, slot.data) : [] };
+});
+const loadRelations = () => selected.value && void props.relations.ensure(selected.value.zone);
+watch(selected, loadRelations);
+
+function selectFromMap(id: number): void {
+  if (active.value) props.selection.select({ zone: active.value.zone.code, id }, 'map');
+}
+function selectFromTable(id: number): void {
+  if (active.value) props.selection.select({ zone: active.value.zone.code, id }, 'table');
+}
+function selectFromSearch(result: SearchResult): void {
+  props.selection.select({ zone: result.zone, id: result.element.id }, 'search');
+}
 
 // Conteos del campus activo: dependen solo del catálogo, no de lo que esté oculto
 const groups = computed(() => (active.value ? classify(active.value.elements, index.value, GROUP_ORDER) : []));
@@ -25,6 +78,7 @@ interface Notice {
   tone: 'error' | 'warning' | 'info';
   text: string;
   retry: boolean;
+  dismiss?: () => void;
 }
 
 const pendingName = computed(() => zones.value.find((z) => z.code === pending.value)?.name ?? '');
@@ -53,13 +107,25 @@ const notices = computed<Notice[]>(() => {
   if (current && summary.value && summary.value.elements + summary.value.paths === 0) {
     list.push({ tone: 'info', text: `${current.zone.name} todavía no tiene infraestructura cargada; se muestra solo su límite.`, retry: false });
   }
+  if (missing.value) {
+    const where = current ? ` en ${current.zone.name}` : '';
+    list.push({
+      tone: 'warning',
+      text: `El elemento «${missing.value.id}» no existe${where}. No se muestra ninguna ficha.`,
+      retry: false,
+      dismiss: props.selection.clear,
+    });
+  }
   if (current && current.rejected > 0) {
     list.push({ tone: 'info', text: `${current.rejected} registros con formato inválido no se muestran.`, retry: false });
   }
   return list;
 });
 
-onBeforeUnmount(dispose);
+onBeforeUnmount(() => {
+  dispose();
+  props.search.dispose();
+});
 </script>
 
 <template>
@@ -80,6 +146,7 @@ onBeforeUnmount(dispose);
         :model-value="selectedCode"
         @select="select"
       />
+      <SearchBox v-if="active" :search="search" :active-zone="active.zone.code" @pick="selectFromSearch" />
       <div class="status" aria-live="polite">
         <template v-if="pending">
           <span class="spinner" aria-hidden="true"></span>
@@ -104,43 +171,86 @@ onBeforeUnmount(dispose);
         @toggle="layers.toggle"
         @show-all="layers.showAll"
       />
-      <div class="map-area">
-        <div v-if="pending && active" class="loading-bar" aria-hidden="true"></div>
-        <div v-if="notices.length" class="notices">
-          <div v-for="notice in notices" :key="notice.text" class="notice" :class="notice.tone" :role="notice.tone === 'error' ? 'alert' : 'status'">
-            <span>{{ notice.text }}</span>
-            <button v-if="notice.retry" type="button" @click="retry">Reintentar</button>
+      <div class="center">
+        <div class="map-row">
+          <div class="map-area">
+            <div v-if="pending && active" class="loading-bar" aria-hidden="true"></div>
+            <div v-if="notices.length" class="notices">
+              <div v-for="notice in notices" :key="notice.text" class="notice" :class="notice.tone" :role="notice.tone === 'error' ? 'alert' : 'status'">
+                <span>{{ notice.text }}</span>
+                <button v-if="notice.retry" type="button" @click="retry">Reintentar</button>
+                <button v-if="notice.dismiss" type="button" @click="notice.dismiss">Cerrar aviso</button>
+              </div>
+            </div>
+
+            <CampusMap
+              v-if="active"
+              :catalog="active"
+              :index="index"
+              :visibility="visibility"
+              :selected="selected"
+              :frame-token="frameToken"
+              @select="selectFromMap"
+            />
+
+            <section v-else class="placeholder">
+              <div class="card">
+                <template v-if="boot === 'loading'">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <p>Cargando campus disponibles…</p>
+                </template>
+                <template v-else-if="boot === 'error'">
+                  <h2>No se pudo conectar con SIG-SEVEN</h2>
+                  <p>Compruebe la conexión e inténtelo de nuevo.</p>
+                  <button type="button" @click="retry">Reintentar</button>
+                </template>
+                <template v-else-if="zones.length === 0">
+                  <h2>No hay campus disponibles</h2>
+                  <p>El servidor todavía no tiene predios registrados.</p>
+                </template>
+                <template v-else-if="pending">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <p>Cargando {{ pendingName }}…</p>
+                </template>
+                <template v-else>
+                  <h2>Elija un campus</h2>
+                  <p>El mapa muestra únicamente la infraestructura del predio seleccionado.</p>
+                  <CampusPicker input-id="campus-welcome" :zones="zones" :sedes="sedes" :model-value="selectedCode" @select="select" />
+                </template>
+              </div>
+            </section>
           </div>
+          <InfoPanel
+            v-if="active && selected"
+            class="info"
+            :element="selected"
+            :zone="active.zone"
+            :sede-name="sedeName"
+            :index="index"
+            :container="container"
+            :units="units"
+            :services="services"
+            :hidden-in-map="hiddenInMap"
+            :excluded-from-table="excludedFromTable"
+            @close="selection.clear"
+            @frame="selection.reframe"
+            @retry="loadRelations"
+          />
         </div>
-
-        <CampusMap v-if="active" :catalog="active" :index="index" :visibility="visibility" />
-
-        <section v-else class="placeholder">
-          <div class="card">
-            <template v-if="boot === 'loading'">
-              <span class="spinner" aria-hidden="true"></span>
-              <p>Cargando campus disponibles…</p>
-            </template>
-            <template v-else-if="boot === 'error'">
-              <h2>No se pudo conectar con SIG-SEVEN</h2>
-              <p>Compruebe la conexión e inténtelo de nuevo.</p>
-              <button type="button" @click="retry">Reintentar</button>
-            </template>
-            <template v-else-if="zones.length === 0">
-              <h2>No hay campus disponibles</h2>
-              <p>El servidor todavía no tiene predios registrados.</p>
-            </template>
-            <template v-else-if="pending">
-              <span class="spinner" aria-hidden="true"></span>
-              <p>Cargando {{ pendingName }}…</p>
-            </template>
-            <template v-else>
-              <h2>Elija un campus</h2>
-              <p>El mapa muestra únicamente la infraestructura del predio seleccionado.</p>
-              <CampusPicker input-id="campus-welcome" :zones="zones" :sedes="sedes" :model-value="selectedCode" @select="select" />
-            </template>
-          </div>
-        </section>
+        <AttributeTable
+          v-if="active"
+          v-model:filters="tableFilters"
+          :rows="table.rows"
+          :hidden-by-layers="table.hiddenByLayers"
+          :total="active.elements.length"
+          :options="options"
+          :index="index"
+          :selected-id="selected?.id ?? null"
+          :selected-excluded="excludedFromTable"
+          :zone-name="active.zone.name"
+          @select="selectFromTable"
+          @show-all-layers="layers.showAll"
+        />
       </div>
     </main>
   </div>
@@ -268,10 +378,27 @@ h1 {
   flex: 1;
   min-height: 0;
 }
+.center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.map-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
 .map-area {
   position: relative;
   flex: 1;
   min-width: 0;
+  min-height: 0;
+}
+.info {
+  flex: none;
+  width: 340px;
+  border-left: 1px solid var(--line);
 }
 .loading-bar {
   position: absolute;
@@ -346,6 +473,19 @@ h1 {
 .card p {
   margin: 0;
   color: var(--ink-soft);
+}
+/* Por debajo de 1200 px la ficha al costado dejaría el mapa demasiado angosto: pasa debajo, desplazable */
+@media (max-width: 1199px) {
+  .map-row {
+    flex-direction: column;
+  }
+  .info {
+    width: auto;
+    height: auto;
+    max-height: 45%;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
 }
 @media (max-width: 640px) {
   .status {

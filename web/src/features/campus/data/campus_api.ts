@@ -12,6 +12,7 @@ import {
   type Sede,
   type Zone,
 } from '../domain/models';
+import { parseServices, parseUnits, type Service, type Unit } from '../domain/relations';
 
 const BASE = '/api/infraestructura/';
 // Máximo que admite el backend: normalmente una sola página por predio
@@ -21,6 +22,9 @@ export interface CampusApi {
   zones(signal?: AbortSignal): Promise<Parsed<Zone>>;
   sedes(signal?: AbortSignal): Promise<Sede[]>;
   categories(signal?: AbortSignal): Promise<Category[]>;
+  // Todas las unidades con sus ubicaciones (inventario pequeño: se piden una vez)
+  units(signal?: AbortSignal): Promise<Unit[]>;
+  services(zone: string, signal?: AbortSignal): Promise<Service[]>;
   catalog(zone: Zone, signal?: AbortSignal): Promise<CampusCatalog>;
 }
 
@@ -63,6 +67,15 @@ export function createCampusApi(client: ApiClient): CampusApi {
     async categories(signal) {
       const body = await client.getJson(`${BASE}categorias/`, { signal });
       return parseOrFail(() => parseCategories(body));
+    },
+    async units(signal) {
+      const pages = await client.getAllPages(`${BASE}unidades/`, { params: { page_size: PAGE_SIZE }, signal });
+      return parseOrFail(() => parseUnits(pages));
+    },
+    async services(zone, signal) {
+      const pages = await all('servicios', zone, signal);
+      // Un servicio de otra zona no se vincula a este predio
+      return parseOrFail(() => parseServices(pages)).filter((s) => s.zone === zone);
     },
     async catalog(zone, signal) {
       const [elementPages, pathPages] = await Promise.all([
