@@ -3,12 +3,14 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { CampusCatalogState } from './features/campus/application/useCampusCatalog';
 import { useMapLayers } from './features/campus/application/useMapLayers';
+import type { MaintenanceState } from './features/campus/application/useMaintenance';
 import type { RelationsState } from './features/campus/application/useRelations';
 import type { SearchResult, SearchState } from './features/campus/application/useSearch';
 import type { SelectionState } from './features/campus/application/useSelection';
 import { categoryOptions, filterRows, NO_FILTERS, type TableFilters } from './features/campus/domain/attribute_table';
 import { classify, countPathTypes } from './features/campus/domain/classification';
 import { isElementVisible, legendFor } from './features/campus/domain/layer_filters';
+import { changeUrl } from './features/campus/domain/maintenance';
 import { servicesOf, unitsOf } from './features/campus/domain/relations';
 import AttributeTable from './features/campus/presentation/AttributeTable.vue';
 import CampusPicker from './features/campus/presentation/CampusPicker.vue';
@@ -23,9 +25,11 @@ const props = defineProps<{
   selection: SelectionState;
   relations: RelationsState;
   search: SearchState;
+  maintenance: MaintenanceState;
 }>();
-const { boot, zones, sedes, index, active, pending, failure, unknownCode, summary, selectedCode, select, retry, dispose } =
+const { boot, zones, sedes, index, active, pending, failure, unknownCode, summary, selectedCode, select, refresh, retry, dispose } =
   props.catalog;
+const access = props.maintenance.access;
 const { element: selected, frameToken, missing } = props.selection;
 const layers = useMapLayers();
 const visibility = layers.visibility;
@@ -58,6 +62,17 @@ const services = computed(() => {
 });
 const loadRelations = () => selected.value && void props.relations.ensure(selected.value.zone);
 watch(selected, loadRelations);
+const editUrl = computed(() => (selected.value ? changeUrl(access.value, selected.value.id) : null));
+
+// «Actualizar datos»: vuelve a leer la API sin reiniciar el visor; la selección se conserva si el elemento sigue existiendo
+async function refreshData(): Promise<void> {
+  void props.maintenance.load();
+  await refresh();
+  // Después de recargar el predio: la ficha no queda sin unidades ni servicios mientras tanto
+  props.search.invalidate();
+  props.relations.invalidate();
+  loadRelations();
+}
 
 function selectFromMap(id: number): void {
   if (active.value) props.selection.select({ zone: active.value.zone.code, id }, 'map');
@@ -147,6 +162,12 @@ onBeforeUnmount(() => {
         @select="select"
       />
       <SearchBox v-if="active" :search="search" :active-zone="active.zone.code" @pick="selectFromSearch" />
+      <div class="tools">
+        <button v-if="active" type="button" :disabled="!!pending" @click="refreshData">Actualizar datos</button>
+        <a v-if="access.available && access.adminUrl" class="maintenance" :href="access.adminUrl" target="_blank" rel="noopener">
+          Mantenimiento SIG
+        </a>
+      </div>
       <div class="status" aria-live="polite">
         <template v-if="pending">
           <span class="spinner" aria-hidden="true"></span>
@@ -232,6 +253,7 @@ onBeforeUnmount(() => {
             :services="services"
             :hidden-in-map="hiddenInMap"
             :excluded-from-table="excludedFromTable"
+            :edit-url="editUrl"
             @close="selection.clear"
             @frame="selection.reframe"
             @retry="loadRelations"
@@ -359,6 +381,20 @@ h1 {
   margin: 0;
   font-size: 12px;
   color: var(--ink-soft);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tools button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.maintenance {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--brand);
 }
 .status {
   display: flex;

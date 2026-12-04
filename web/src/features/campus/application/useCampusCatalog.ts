@@ -57,10 +57,11 @@ export function useCampusCatalog(api: CampusApi, url: UrlState) {
   let token = 0;
   let controller: AbortController | null = null;
 
-  async function select(code: string): Promise<void> {
+  // force: vuelve a pedir el predio activo (cambios guardados en el mantenimiento)
+  async function select(code: string, force = false): Promise<void> {
     const zone = zones.value.find((z) => z.code === code);
     if (!zone) return;
-    if (code === active.value?.zone.code && !pending.value && !failure.value) return;
+    if (!force && code === active.value?.zone.code && !pending.value && !failure.value) return;
     controller?.abort();
     const current = new AbortController();
     controller = current;
@@ -121,12 +122,17 @@ export function useCampusCatalog(api: CampusApi, url: UrlState) {
     return failure.value ? select(failure.value.code) : Promise.resolve();
   }
 
+  // Recarga el predio activo; mientras llega se sigue mostrando el catálogo anterior
+  function refresh(): Promise<void> {
+    return active.value ? select(active.value.zone.code, true) : Promise.resolve();
+  }
+
   function dispose(): void {
     controller?.abort();
     token += 1;
   }
 
-  return { boot, zones, sedes, index, active, pending, failure, unknownCode, summary, selectedCode, start, select, retry, dispose };
+  return { boot, zones, sedes, index, active, pending, failure, unknownCode, summary, selectedCode, start, select, refresh, retry, dispose };
 }
 
 export type CampusCatalogState = ReturnType<typeof useCampusCatalog>;

@@ -12,6 +12,7 @@ import {
   type Sede,
   type Zone,
 } from '../domain/models';
+import { parseMaintenance, type MaintenanceAccess } from '../domain/maintenance';
 import { parseServices, parseUnits, type Service, type Unit } from '../domain/relations';
 
 const BASE = '/api/infraestructura/';
@@ -26,6 +27,8 @@ export interface CampusApi {
   units(signal?: AbortSignal): Promise<Unit[]>;
   services(zone: string, signal?: AbortSignal): Promise<Service[]>;
   catalog(zone: Zone, signal?: AbortSignal): Promise<CampusCatalog>;
+  // Lectura de capacidades de la sesión de Django (cookie del mismo origen); nunca escribe
+  maintenance(signal?: AbortSignal): Promise<MaintenanceAccess>;
 }
 
 function parseOrFail<T>(parse: () => T): T {
@@ -85,6 +88,9 @@ export function createCampusApi(client: ApiClient): CampusApi {
       const elements = merge(elementPages, zone.code, parseElements);
       const paths = merge(pathPages, zone.code, parsePaths);
       return { zone, elements: elements.items, paths: paths.items, rejected: elements.rejected + paths.rejected };
+    },
+    async maintenance(signal) {
+      return parseMaintenance(await client.getJson(`${BASE}capacidades/`, { signal }));
     },
   };
 }

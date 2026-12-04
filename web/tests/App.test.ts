@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App.vue';
 import { ApiError } from '../src/core/api_client';
 import { useCampusCatalog } from '../src/features/campus/application/useCampusCatalog';
+import { useMaintenance } from '../src/features/campus/application/useMaintenance';
 import { useRelations } from '../src/features/campus/application/useRelations';
 import { useSearch } from '../src/features/campus/application/useSearch';
 import { useSelection } from '../src/features/campus/application/useSelection';
 import type { CampusApi } from '../src/features/campus/data/campus_api';
 import type { CampusCatalog } from '../src/features/campus/domain/catalog';
+import { CLOSED, type MaintenanceAccess } from '../src/features/campus/domain/maintenance';
 import { parseElements, parseZones } from '../src/features/campus/domain/models';
 import type { Service, Unit } from '../src/features/campus/domain/relations';
 import { elementFeature, page, polygon, zoneFeature, zonesBody } from './fixtures';
@@ -42,10 +44,12 @@ interface BuildOptions {
   zones?: () => Promise<unknown>;
   categoriesFail?: boolean;
   unitsFail?: () => boolean;
+  maintenance?: () => Promise<MaintenanceAccess>;
 }
 
 function build(options: BuildOptions = {}) {
   const requested: string[] = [];
+  const calls: string[] = [];
   const api: CampusApi = {
     zones: (options.zones ?? (async () => ({ items: ZONES, rejected: 0 }))) as CampusApi['zones'],
     sedes: async () => [{ code: 'SCZ', name: 'Santa Cruz de la Sierra', zones: ['CAM', 'MOD'] }],
@@ -58,19 +62,25 @@ function build(options: BuildOptions = {}) {
       return options.catalog ? options.catalog(zone.code) : Promise.resolve({ zone, elements: ELEMENTS, paths: [], rejected: 0 });
     },
     units: async () => {
+      calls.push('units');
       if (options.unitsFail?.()) throw new ApiError('network', 'x');
       return UNITS;
     },
     services: async (zone) => SERVICES.filter((s) => s.zone === zone),
+    maintenance: async () => {
+      calls.push('maintenance');
+      return options.maintenance ? options.maintenance() : CLOSED;
+    },
   };
   const catalog = useCampusCatalog(api, { read: () => options.url ?? null, write: () => {} });
   const element = memoryUrl(options.elemento ?? null);
   const selection = useSelection(catalog, element.url);
   const relations = useRelations(api);
   const search = useSearch({ api, zones: catalog.zones, active: catalog.active, index: catalog.index });
+  const maintenance = useMaintenance(api);
   // El mapa real necesita WebGL: aquí se reemplaza por un doble que muestra el predio recibido
   const wrapper = mount(App, {
-    props: { catalog, selection, relations, search },
+    props: { catalog, selection, relations, search, maintenance },
     attachTo: document.body,
     global: {
       stubs: {
@@ -85,11 +95,12 @@ function build(options: BuildOptions = {}) {
     },
   });
   const boot = async () => {
+    await maintenance.load();
     await catalog.start();
     selection.restoreFromUrl();
     await flushPromises();
   };
-  return { wrapper, catalog, selection, requested, element: element.state, boot };
+  return { wrapper, catalog, selection, requested, calls, element: element.state, boot };
 }
 
 describe('App', () => {
@@ -415,6 +426,145 @@ describe('App · consulta de infraestructura (W4)', () => {
     const notice = wrapper.findAll('.notice').find((n) => n.text().includes('«999»'))!;
     await notice.find('button').trigger('click');
     expect(wrapper.text()).not.toContain('«999»');
+    wrapper.unmount();
+  });
+});
+
+describe('App · mantenimiento SIG (W5)', () => {
+  const ADMIN = '/admin/infraestructura/spatialelement/';
+  const editor: MaintenanceAccess = { available: true, adminUrl: ADMIN, canAdd: true, canChange: true };
+  const map = (wrapper: ReturnType<typeof build>['wrapper']) => wrapper.findComponent({ name: 'MapStub' });
+  const refreshButton = (wrapper: ReturnType<typeof build>['wrapper']) =>
+    wrapper.findAll('.topbar button').find((b) => b.text() === 'Actualizar datos')!;
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = () => {};
+  });
+
+  it('sin permisos no hay enlace de mantenimiento ni de edición', async () => {
+    const { wrapper, boot } = build({ url: 'CAM' });
+    await boot();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    expect(wrapper.find('a.maintenance').exists()).toBe(false);
+    expect(wrapper.find('.info-panel a.edit').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Mantenimiento SIG');
+    wrapper.unmount();
+  });
+
+  it('con permisos abre el Admin del mismo origen en otra pestaña, y la ficha enlaza a su edición', async () => {
+    const { wrapper, boot } = build({ url: 'CAM', maintenance: async () => editor });
+    await boot();
+    const link = wrapper.find('a.maintenance');
+    expect(link.text()).toBe('Mantenimiento SIG');
+    expect(link.attributes()).toMatchObject({ href: ADMIN, target: '_blank', rel: 'noopener' });
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    expect(wrapper.find('.info-panel a.edit').attributes('href')).toBe(`${ADMIN}1/change/`);
+    wrapper.unmount();
+  });
+
+  it('solo permiso de alta: enlace al mantenimiento, pero no a la edición del elemento', async () => {
+    const { wrapper, boot } = build({ url: 'CAM', maintenance: async () => ({ ...editor, canChange: false }) });
+    await boot();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    expect(wrapper.find('a.maintenance').exists()).toBe(true);
+    expect(wrapper.find('.info-panel a.edit').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('un fallo al consultar capacidades deja el mantenimiento cerrado sin afectar al visor', async () => {
+    const { wrapper, boot } = build({
+      url: 'CAM',
+      maintenance: async () => {
+        throw new ApiError('http', 'x', 500);
+      },
+    });
+    await boot();
+    expect(wrapper.find('a.maintenance').exists()).toBe(false);
+    expect(wrapper.find('.map-stub').text()).toBe('CAM');
+    wrapper.unmount();
+  });
+
+  it('«Actualizar datos» muestra los atributos guardados sin perder la selección ni mover la cámara', async () => {
+    let version = 1;
+    const catalogFor = async (code: string): Promise<CampusCatalog> => ({
+      zone: ZONES.find((z) => z.code === code)!,
+      elements: parseElements(
+        page([
+          version === 1
+            ? elementFeature(1, 'CAM', polygon(), { name: 'Cancha', category: 'EDIFICIO', area_m2: 600, area_status: 'AVAILABLE', source: 'CAMPO' })
+            : elementFeature(1, 'CAM', polygon(), { name: 'Bloque nuevo', category: 'EDIFICIO', area_m2: 120, area_status: 'AVAILABLE', source: 'CAMPO' }),
+        ]),
+      ).items,
+      paths: [],
+      rejected: 0,
+    });
+    const { wrapper, boot, requested, calls, element } = build({ url: 'CAM', catalog: catalogFor, maintenance: async () => editor });
+    await boot();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    expect(wrapper.find('.info-panel [data-field="area"]').text()).toBe('600,0 m²');
+    const frame = map(wrapper).attributes('data-frame');
+    version = 2;
+    await refreshButton(wrapper).trigger('click');
+    await flushPromises();
+    expect(requested).toEqual(['CAM', 'CAM']);
+    expect(calls.filter((c) => c === 'maintenance')).toHaveLength(2);
+    expect(calls.filter((c) => c === 'units')).toHaveLength(2);
+    expect(wrapper.find('.info-panel h2').text()).toBe('Bloque nuevo');
+    expect(wrapper.find('.info-panel [data-field="area"]').text()).toBe('120,0 m²');
+    await wrapper.find('.attribute-table .toggle').trigger('click');
+    expect(wrapper.find('tr[data-id="1"]').text()).toContain('Bloque nuevo');
+    expect(wrapper.find('tr[data-id="1"]').classes()).toContain('selected');
+    expect(map(wrapper).attributes('data-selected')).toBe('1');
+    expect(map(wrapper).attributes('data-frame')).toBe(frame);
+    expect(element.value).toBe('1');
+    wrapper.unmount();
+  });
+
+  it('si falla la actualización se conserva el catálogo y la ficha, con aviso y reintento', async () => {
+    let fail = false;
+    const { wrapper, boot } = build({
+      url: 'CAM',
+      catalog: async (code) => {
+        if (fail) throw new ApiError('network', 'x');
+        return { zone: ZONES.find((z) => z.code === code)!, elements: ELEMENTS, paths: [], rejected: 0 };
+      },
+    });
+    await boot();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    fail = true;
+    await refreshButton(wrapper).trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.map-stub').text()).toBe('CAM');
+    expect(wrapper.find('.info-panel h2').text()).toBe('Elemento 1');
+    expect(wrapper.find('.notice.error').text()).toContain('No se pudo cargar Predio CAM');
+    expect(wrapper.find('.notice.error button').text()).toBe('Reintentar');
+    wrapper.unmount();
+  });
+
+  it('si el elemento seleccionado ya no existe tras actualizar, se avisa y se cierra la ficha', async () => {
+    let removed = false;
+    const { wrapper, boot, element } = build({
+      url: 'CAM',
+      catalog: async (code) => ({
+        zone: ZONES.find((z) => z.code === code)!,
+        elements: removed ? ELEMENTS.filter((e) => e.id !== 1) : ELEMENTS,
+        paths: [],
+        rejected: 0,
+      }),
+    });
+    await boot();
+    map(wrapper).vm.$emit('select', 1);
+    await flushPromises();
+    removed = true;
+    await refreshButton(wrapper).trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.info-panel').exists()).toBe(false);
+    expect(wrapper.text()).toContain('El elemento «1» no existe en Predio CAM');
+    expect(element.value).toBeNull();
     wrapper.unmount();
   });
 });

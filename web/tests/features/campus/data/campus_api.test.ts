@@ -10,6 +10,23 @@ const S = '/api/infraestructura/senderos/';
 const mod = parseZones(zonesBody(zoneFeature(2, 'MOD', [[MOD_WEST], [MOD_EAST]]))).items[0]!;
 
 describe('createCampusApi', () => {
+  it('capacidades de mantenimiento: solo lectura del endpoint propio', async () => {
+    const { impl, calls } = fakeFetch({
+      '/api/infraestructura/capacidades/': {
+        authenticated: true,
+        maintenance: { available: true, admin_url: '/admin/infraestructura/spatialelement/', can_add_element: false, can_change_element: true },
+      },
+    });
+    const api = createCampusApi(new ApiClient({ baseUrl: BASE, fetchImpl: impl }));
+    expect(await api.maintenance()).toEqual({
+      available: true,
+      adminUrl: '/admin/infraestructura/spatialelement/',
+      canAdd: false,
+      canChange: true,
+    });
+    expect(calls).toEqual(['/api/infraestructura/capacidades/']);
+  });
+
   it('lista zonas y sedes desde los endpoints existentes', async () => {
     const { impl, calls } = fakeFetch({
       '/api/infraestructura/zonas/': zonesBody(zoneFeature(1, 'CAM'), zoneFeature(2, 'MOD')),

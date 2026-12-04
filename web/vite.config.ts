@@ -8,10 +8,12 @@ export default defineConfig(({ mode }) => {
   const backend = env.SIG_BACKEND_ORIGIN || 'http://127.0.0.1:8000';
   // Sin changeOrigin: Django recibe el host del frontend y arma los enlaces de paginación en el mismo origen
   const proxy = { target: backend, changeOrigin: false };
+  // /admin y sus estáticos se sirven en el mismo origen: la sesión y el CSRF de Django no cruzan dominios
+  const routes = { '/api': proxy, '/admin': proxy, '/static': proxy };
   return {
     plugins: [vue()],
-    server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy: { '/api': proxy, '/admin': proxy } },
-    preview: { host: '127.0.0.1', port: 4173, proxy: { '/api': proxy, '/admin': proxy } },
+    server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy: routes },
+    preview: { host: '127.0.0.1', port: 4173, proxy: routes },
     test: { environment: 'jsdom', include: ['tests/**/*.test.ts'] },
   };
 });

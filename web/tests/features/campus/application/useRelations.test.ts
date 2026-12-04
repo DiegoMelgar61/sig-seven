@@ -17,6 +17,28 @@ describe('useRelations', () => {
     expect(relations.servicesFor('VAL').status).toBe('idle');
   });
 
+  it('invalidate obliga a pedir de nuevo unidades y servicios', async () => {
+    const calls: string[] = [];
+    const relations = useRelations({ units: async () => (calls.push('units'), []), services: async (zone) => (calls.push(zone), []) });
+    await relations.ensure('CAM');
+    relations.invalidate();
+    expect(relations.units.value.status).toBe('idle');
+    expect(relations.servicesFor('CAM').status).toBe('idle');
+    await relations.ensure('CAM');
+    expect(calls).toEqual(['units', 'CAM', 'units', 'CAM']);
+  });
+
+  it('una respuesta anterior a la invalidación no pisa el estado nuevo', async () => {
+    let release: (units: never[]) => void = () => {};
+    const relations = useRelations({ units: () => new Promise((resolve) => (release = resolve)), services: async () => [] });
+    const old = relations.ensure('CAM');
+    relations.invalidate();
+    release([]);
+    await old;
+    expect(relations.units.value.status).toBe('idle');
+    expect(relations.servicesFor('CAM').status).toBe('idle');
+  });
+
   it('un error queda en su sección y se reintenta en la siguiente llamada', async () => {
     let fail = true;
     const relations = useRelations({

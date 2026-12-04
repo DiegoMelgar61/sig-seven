@@ -100,10 +100,12 @@ Un solo backend atiende a los dos clientes. **`ZONA` es el predio seleccionable*
 | `unidades/` | GET | `tipo`, `page`, `page_size` | Sí (`results`) | `id`, `code`; `locations[].element_id` | — (`locations` vacío = sin ubicar) | `source`, `attribution`, `verification_status` | 400 | Web, Mobile |
 | `rutas/calcular/` | POST | JSON `origin`, `destination` (`lat`, `lon`), `include_internal_roads`, `avoid_steps`, `max_snap_m` | — | — | Feature LineString o `null` con `status` | — | 400 | Mobile |
 | `buscar-por-foto/` | POST | multipart `photo` | — | `id` del candidato | GeoJSON del elemento o `null` | ídem elementos | 400, 413, 429, 503 | Mobile |
+| `capacidades/` | GET | — (sesión de Django del mismo origen) | No (objeto) | — | — | — | 405 en escritura | Web (enlace «Mantenimiento SIG», W5) |
 
 - Paginación: `page` y `page_size` (200 por defecto, máximo 1000). Con `page_size=1000` un predio llega en una página; los clientes siguen `next` si no es nulo.
 - Coordenadas WGS84 (SRID 4326) en orden `[lon, lat]`. Superficies y longitudes en metros, calculadas en EPSG:32720.
 - `source_ref` y `source_version` son el identificador y la versión en la fuente (por ejemplo `way/250729567` y `4` en OSM). Quedan vacíos si la fuente no los informa; no se inventan.
+- `capacidades/` devuelve `{authenticated, maintenance: {available, admin_url, can_add_element, can_change_element}}` sin caché (`no-store`). Solo decide qué enlaces muestra la Web; el Admin vuelve a exigir sesión y permisos. Diseño: [`docs/design/SIGSEVEN_W5_MANTENIMIENTO_SIG.md`](docs/design/SIGSEVEN_W5_MANTENIMIENTO_SIG.md).
 - El catálogo es de solo lectura: cualquier escritura responde 405; la curaduría se hace en Django Admin. Parámetros inválidos → HTTP 400 `{campo: mensaje}`.
 - Los datos de OpenStreetMap se distribuyen bajo ODbL 1.0: mostrar «© colaboradores de OpenStreetMap» (campo `attribution`). La red de senderos se importa sin reparar y **no está validada para navegación**.
 - Pruebas del contrato: `infraestructura/tests/test_api.py` y `test_multicampus_contract.py`.

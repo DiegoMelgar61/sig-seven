@@ -3,6 +3,7 @@ import { ApiError } from '../../../../src/core/api_client';
 import { useCampusCatalog, type UrlState } from '../../../../src/features/campus/application/useCampusCatalog';
 import type { CampusApi } from '../../../../src/features/campus/data/campus_api';
 import type { CampusCatalog } from '../../../../src/features/campus/domain/catalog';
+import { CLOSED } from '../../../../src/features/campus/domain/maintenance';
 import { parseZones, type Zone } from '../../../../src/features/campus/domain/models';
 import { zoneFeature, zonesBody } from '../../../fixtures';
 
@@ -27,6 +28,7 @@ function setup(codes: string[], initialUrl: string | null = null, options: { zon
       new Promise((resolve, reject) => requests.push({ zone: zone.code, signal, resolve, reject })),
     units: async () => [],
     services: async () => [],
+    maintenance: async () => CLOSED,
   };
   const writes: string[] = [];
   const url: UrlState = { read: () => initialUrl, write: (code) => writes.push(code) };
@@ -49,6 +51,24 @@ describe('useCampusCatalog: arranque', () => {
     expect(state.zones.value.map((z) => z.code)).toEqual(['CAM', 'MOD', 'VAL']);
     expect(state.active.value).toBeNull();
     expect(requests).toHaveLength(0);
+  });
+
+  it('refresh vuelve a pedir el predio activo y conserva el anterior hasta que llega', async () => {
+    const { state, requests, respond } = setup(['CAM']);
+    const started = state.start();
+    await flush();
+    respond(0);
+    await started;
+    const before = state.active.value;
+    const again = state.refresh();
+    await flush();
+    expect(requests.map((r) => r.zone)).toEqual(['CAM', 'CAM']);
+    expect(state.pending.value).toBe('CAM');
+    expect(state.active.value).toBe(before);
+    respond(1);
+    await again;
+    expect(state.active.value).not.toBe(before);
+    expect(state.pending.value).toBeNull();
   });
 
   it('con una sola zona entra directo', async () => {

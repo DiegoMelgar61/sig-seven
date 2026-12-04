@@ -40,6 +40,15 @@ const insideZone = (zone: AreaGeometry, p: Position) =>
 describe.skipIf(!DEV)('DEV: catálogo real por predio', () => {
   const api = createCampusApi(new ApiClient({ baseUrl: DEV, timeoutMs: 30000 }));
 
+  it('capacidades sin sesión: mantenimiento cerrado, sin caché y sin escritura', async () => {
+    expect(await api.maintenance()).toEqual({ available: false, adminUrl: null, canAdd: false, canChange: false });
+    const url = `${DEV}/api/infraestructura/capacidades/`;
+    const read = await fetch(url);
+    expect(read.headers.get('cache-control')).toContain('no-store');
+    // Un método de escritura se rechaza antes de tocar datos (405 o 403 por CSRF)
+    expect([403, 405]).toContain((await fetch(url, { method: 'POST' })).status);
+  });
+
   it('zonas dinámicas con procedencia y MOD de dos partes', async () => {
     const { items, rejected } = await api.zones();
     expect(rejected).toBe(0);

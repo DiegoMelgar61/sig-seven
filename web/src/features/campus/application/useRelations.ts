@@ -14,28 +14,34 @@ interface Slot<T> {
 export function useRelations(api: Pick<CampusApi, 'units' | 'services'>) {
   const units = shallowRef<Slot<Unit[]>>({ status: 'idle', data: [] });
   const services = shallowRef<Record<string, Slot<Service[]>>>({});
+  // Cambia con cada invalidación: una respuesta anterior no pisa el estado nuevo
+  let epoch = 0;
 
   async function loadUnits(): Promise<void> {
     if (units.value.status === 'loading' || units.value.status === 'ready') return;
     units.value = { status: 'loading', data: [] };
+    const started = epoch;
+    let slot: Slot<Unit[]>;
     try {
-      units.value = { status: 'ready', data: await api.units() };
+      slot = { status: 'ready', data: await api.units() };
     } catch {
-      units.value = { status: 'error', data: [] };
+      slot = { status: 'error', data: [] };
     }
+    if (started === epoch) units.value = slot;
   }
 
   async function loadServices(zone: string): Promise<void> {
     const current = services.value[zone]?.status;
     if (current === 'loading' || current === 'ready') return;
     services.value = { ...services.value, [zone]: { status: 'loading', data: [] } };
+    const started = epoch;
     let slot: Slot<Service[]>;
     try {
       slot = { status: 'ready', data: await api.services(zone) };
     } catch {
       slot = { status: 'error', data: [] };
     }
-    services.value = { ...services.value, [zone]: slot };
+    if (started === epoch) services.value = { ...services.value, [zone]: slot };
   }
 
   // Lo necesario para la ficha de un elemento de esa zona; lo ya cargado no se vuelve a pedir
@@ -45,7 +51,14 @@ export function useRelations(api: Pick<CampusApi, 'units' | 'services'>) {
 
   const servicesFor = (zone: string): Slot<Service[]> => services.value[zone] ?? { status: 'idle', data: [] };
 
-  return { units, servicesFor, ensure };
+  // Tras «Actualizar datos»: la próxima ficha vuelve a pedir unidades y servicios
+  function invalidate(): void {
+    epoch += 1;
+    units.value = { status: 'idle', data: [] };
+    services.value = {};
+  }
+
+  return { units, servicesFor, ensure, invalidate };
 }
 
 export type RelationsState = ReturnType<typeof useRelations>;

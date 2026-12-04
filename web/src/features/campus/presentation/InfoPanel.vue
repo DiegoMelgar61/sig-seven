@@ -30,6 +30,8 @@ const props = defineProps<{
   services: { status: LoadStatus; items: Service[] };
   hiddenInMap: boolean;
   excludedFromTable: boolean;
+  // Solo con permiso de edición; el Admin vuelve a comprobarlo
+  editUrl?: string | null;
 }>();
 const emit = defineEmits<{ close: []; frame: []; retry: [] }>();
 
@@ -124,7 +126,10 @@ onBeforeUnmount(() => {
       <p v-if="excludedFromTable" class="flag" data-flag="table">No figura en la tabla con los filtros actuales.</p>
     </div>
 
-    <button type="button" class="frame" :disabled="!element.geometry" @click="emit('frame')">Ver en el mapa</button>
+    <div class="actions">
+      <button type="button" class="frame" :disabled="!element.geometry" @click="emit('frame')">Ver en el mapa</button>
+      <a v-if="editUrl" class="edit" :href="editUrl" target="_blank" rel="noopener">Editar en mantenimiento</a>
+    </div>
 
     <section data-section="identification" aria-labelledby="s1">
       <h3 id="s1">Identificación</h3>
@@ -273,8 +278,15 @@ h2 {
   background: #fff4e5;
   border-left-color: var(--warning);
 }
-.frame {
-  align-self: flex-start;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.edit {
+  font-size: 14px;
+  color: var(--accent);
 }
 .frame:disabled {
   cursor: default;

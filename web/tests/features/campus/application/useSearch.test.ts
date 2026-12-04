@@ -59,6 +59,19 @@ describe('useSearch', () => {
     expect(requested).toEqual(['MOD', 'VAL']);
   });
 
+  it('invalidate descarta los otros predios en caché y los vuelve a pedir', async () => {
+    const { search, requested } = setup();
+    search.allCampuses.value = true;
+    search.query.value = 'aula';
+    await nextTick();
+    for (let i = 0; i < 4; i++) await flush();
+    expect(requested).toEqual(['MOD', 'VAL']);
+    search.invalidate();
+    for (let i = 0; i < 4; i++) await flush();
+    expect(requested).toEqual(['MOD', 'VAL', 'MOD', 'VAL']);
+    expect(search.results.value).toHaveLength(3);
+  });
+
   it('desmarcar la opción cancela la carga y no publica resultados viejos', async () => {
     const { search, signals } = setup();
     search.allCampuses.value = true;

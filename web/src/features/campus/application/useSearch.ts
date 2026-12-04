@@ -52,6 +52,8 @@ export function useSearch({ api, zones, active, index }: SearchDeps) {
       if (cache.value[zone.code]) continue;
       try {
         const catalog = await api.catalog(zone, current.signal);
+        // Una carga cancelada (por ejemplo, por «Actualizar datos») no escribe datos viejos en la caché
+        if (current.signal.aborted) break;
         cache.value = { ...cache.value, [zone.code]: catalog };
       } catch (error) {
         if (!(error instanceof ApiError && error.kind === 'aborted')) failed.push(zone.code);
@@ -104,7 +106,15 @@ export function useSearch({ api, zones, active, index }: SearchDeps) {
     controller = null;
   }
 
-  return { query, allCampuses, results, loading, failedZones, retry, dispose };
+  // Tras «Actualizar datos»: los catálogos de otros predios pueden estar desactualizados
+  function invalidate(): void {
+    dispose();
+    loading.value = false;
+    cache.value = active.value ? { [active.value.zone.code]: active.value } : {};
+    if (allCampuses.value && normalizeText(query.value)) void loadOthers();
+  }
+
+  return { query, allCampuses, results, loading, failedZones, retry, invalidate, dispose };
 }
 
 export type SearchState = ReturnType<typeof useSearch>;

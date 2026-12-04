@@ -55,11 +55,16 @@ function frame(): void {
   framePending = !frameCampus(camera(), bbox);
 }
 
+let framedZone = '';
+
 function render(): void {
   if (!map || state.value !== 'ready') return;
   const data = sourceData(props.catalog, props.index);
   for (const id of SOURCES) map.getSource<GeoJSONSource>(id)?.setData(data[id]);
   bbox = geometryBounds(props.catalog.zone.geometry);
+  // Una recarga del mismo predio conserva la vista del usuario
+  if (props.catalog.zone.code === framedZone) return;
+  framedZone = props.catalog.zone.code;
   frame();
 }
 

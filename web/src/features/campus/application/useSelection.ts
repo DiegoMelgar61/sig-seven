@@ -109,6 +109,13 @@ export function useSelection(catalog: CatalogPort, url: UrlParam) {
       }
       // Nunca se conserva la ficha de un elemento de otro predio
       if (selected.value && current?.zone.code !== selected.value.zone) clear();
+      // Recarga del mismo predio: si el elemento ya no existe, se avisa en lugar de dejar la ficha vacía
+      else if (selected.value && current && !find(selected.value)) {
+        const gone = selected.value;
+        clear();
+        missing.value = { zone: gone.zone, id: String(gone.id) };
+        return;
+      }
       missing.value = missing.value && current?.zone.code === missing.value.zone ? missing.value : null;
     },
   );

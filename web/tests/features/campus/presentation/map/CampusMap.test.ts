@@ -112,6 +112,11 @@ describe('CampusMap', () => {
     expect(wrapper.find('.frame-button').text()).toBe('Ver campus completo');
     expect(wrapper.text()).toContain('Datos provisionales: 1 registros sin verificación en campo');
 
+    // «Actualizar datos»: el mismo predio con datos nuevos conserva la vista del usuario
+    map.calls.length = 0;
+    await wrapper.setProps({ catalog: { ...catalogOf(0) } });
+    expect(map.calls).not.toContain('fit');
+
     map.calls.length = 0;
     await wrapper.setProps({ catalog: catalogOf(1) });
     expect(map.calls[0]).toBe('maxBounds:null');

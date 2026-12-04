@@ -4,6 +4,7 @@ from django.contrib.gis.admin import GISModelAdmin
 
 from .models import (Campus, Category, DataSource, ElementService, OrganizationalUnit, Path, SpatialElement,
                      UnitLocation, VerificationStatus, Zone)
+from .services.measure import METRIC_SRID, with_area
 
 PROVENANCE_FIELDSET = ('Procedencia', {'fields': (
     'source', 'source_ref', 'source_version', 'captured_at', 'verification_status', 'notes')})
@@ -22,6 +23,12 @@ class GeographicCurationForm(forms.ModelForm):
         if self.instance.pk and self.instance.source.code == 'OSM' and 'geometry' in self.fields:
             self.fields['geometry'].disabled = True
             self.fields['geometry'].help_text = 'Geometría OSM protegida. No se redigitaliza desde este formulario.'
+        elif 'geometry' in self.fields:
+            # Sin SRID, el widget interpreta el texto en la proyección del mapa (EPSG:3857), no en grados
+            self.fields['geometry'].help_text = (
+                'Coordenadas levantadas en campo: escribir en el recuadro de texto '
+                '«SRID=4326;POINT (longitud latitud)» o «SRID=4326;POLYGON ((lon lat, ...))».'
+            )
 
     def clean(self):
         values = super().clean()
@@ -41,6 +48,9 @@ class GeographicCurationForm(forms.ModelForm):
 class CuratedGeometryAdmin(GISModelAdmin):
     form = GeographicCurationForm
     actions = None
+    # Texto visible para cargar coordenadas de campo en EWKT (SRID=4326); el mapa arranca en Santa Cruz
+    gis_widget_kwargs = {'attrs': {'display_raw': True, 'default_lon': -63.18, 'default_lat': -17.78,
+                                   'default_zoom': 14}}
 
     def get_readonly_fields(self, request, obj=None):
         if obj and obj.source.code == 'OSM':
@@ -95,12 +105,23 @@ class SpatialElementAdmin(CuratedGeometryAdmin):
     search_fields = ('code', 'name')
     autocomplete_fields = ('category', 'parent')
     inlines = (UnitLocationInline, ElementServiceInline)
-    fieldsets = ((None, {'fields': ('zone', 'category', 'parent', 'code', 'name', 'floor', 'geometry')}),
+    fieldsets = ((None, {'fields': ('zone', 'category', 'parent', 'code', 'name', 'floor', 'geometry',
+                                    'postgis_area')}),
                  CURATION_FIELDSET)
 
     def get_readonly_fields(self, request, obj=None):
-        fields = super().get_readonly_fields(request, obj)
+        fields = (*super().get_readonly_fields(request, obj), 'postgis_area')
         return (*fields, 'zone') if obj and obj.source.code == 'OSM' else fields
+
+    @admin.display(description=f'Superficie (PostGIS, EPSG:{METRIC_SRID})')
+    def postgis_area(self, obj):
+        # Misma medición que la API; el formulario no calcula superficies propias
+        if not obj or not obj.pk:
+            return 'Se calcula al guardar un polígono.'
+        area = with_area(SpatialElement.objects.filter(pk=obj.pk)).values_list('area', flat=True).first()
+        if area is None:
+            return 'No aplica (punto o sin geometría poligonal válida).'
+        return f'{area:,.2f} m²'.replace(',', ' ').replace('.', ',')
 
     @admin.display(boolean=True, description='ubicado')
     def located(self, obj):
