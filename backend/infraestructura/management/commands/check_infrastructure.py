@@ -20,8 +20,9 @@ class Command(BaseCommand):
             self.stdout.write(f'  {zone}: {sum(sizes)} tramos, {data["components"]} componente(s) {sizes}, '
                               f'{data["dangling_ends"]} extremos sueltos, '
                               f'{len(data["isolated_ids"])} tramos fuera del componente principal')
-        # La validación topológica corresponde a la fase de rutas; hasta entonces ninguna red es navegable
-        self.stdout.write(self.style.WARNING('Estado: red importada sin validar; no apta todavía para navegación.'))
+        self.stdout.write(self.style.WARNING(
+            'Estado: las rutas se calculan sobre la red importada; falta verificarla en campo.'
+        ))
         for level, message in check_containment():
             self.stdout.write(f'  [{level}] {message}')
 

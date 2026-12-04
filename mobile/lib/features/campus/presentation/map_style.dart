@@ -44,7 +44,7 @@ const layerStyles = {
   ),
   MapLayer.infrastructure: LayerStyle(
     'Infraestructura localizada',
-    'Edificios, servicios y puntos levantados',
+    'Puntos y polígonos según el filtro actual',
     Color(0xFFC62828),
     LegendSymbol.point,
   ),

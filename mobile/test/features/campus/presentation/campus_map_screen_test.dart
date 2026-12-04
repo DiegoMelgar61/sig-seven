@@ -3,6 +3,7 @@ import 'package:apunta_descubre/features/campus/application/route_controller.dar
 import 'package:apunta_descubre/features/campus/domain/models.dart';
 import 'package:apunta_descubre/features/campus/presentation/campus_map_screen.dart';
 import 'package:apunta_descubre/features/campus/presentation/map_style.dart';
+import 'package:apunta_descubre/features/pointing/presentation/campus_pointing_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,8 @@ Future<CampusController> pump(WidgetTester tester, {FakeServer? server}) async {
         controller: controller,
         routeController: RouteController(server.api),
         showTiles: false,
+        pointingBuilder: (_, elements) =>
+            CampusPointingScreen(elements: elements),
       ),
     ),
   );
@@ -132,10 +135,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tocá el mapa para elegir el origen.'), findsOneWidget);
       final map = tester.getCenter(find.byType(FlutterMap));
-      await tester.tapAt(map - const Offset(40, 120));
+      await tester.tapAt(map - const Offset(40, 0));
       await tester.pumpAndSettle(const Duration(milliseconds: 400));
       expect(find.text('Tocá el mapa para elegir el destino.'), findsOneWidget);
-      await tester.tapAt(map + const Offset(40, -60));
+      await tester.tapAt(map + const Offset(40, 0));
       await tester.pumpAndSettle(const Duration(milliseconds: 400));
       expect(find.text('Destino: punto en el mapa'), findsOneWidget);
       await tester.ensureVisible(find.text('Calcular'));

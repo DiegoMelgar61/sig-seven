@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../domain/catalog.dart';
 import '../domain/models.dart';
+import 'attribute_format.dart';
 
 /// Ficha de una zona, sendero, elemento, unidad o servicio. Omite los campos vacíos.
 class InfoPanel extends StatelessWidget {
@@ -88,6 +89,9 @@ class InfoPanel extends StatelessWidget {
 
   (String, String, List<(String, String)>, Provenance?, bool) _describe() {
     final item = this.item;
+    final serviceElement = item is Service
+        ? catalog.elementById(item.elementId)
+        : null;
     return switch (item) {
       Zone z => (
         z.name,
@@ -95,7 +99,7 @@ class InfoPanel extends StatelessWidget {
         [
           ('Código', z.code),
           ('Sede', z.campus),
-          ('Superficie', _area(z.areaM2)),
+          ('Superficie', areaLabel(z.areaM2, status: z.areaStatus)),
           ('Levantamiento', _coverage(z.coverageStatus)),
         ],
         z.provenance,
@@ -130,7 +134,8 @@ class InfoPanel extends StatelessWidget {
           ('Código', e.code),
           ('Zona', e.zone),
           ('Piso', e.floor),
-          ('Superficie', _area(e.areaM2)),
+          ('Geometría', elementGeometryLabel(e)),
+          ('Superficie', elementAreaLabel(e)),
           ('Dentro de', e.parent ?? ''),
           (
             'Accesos registrados',
@@ -169,23 +174,27 @@ class InfoPanel extends StatelessWidget {
         s.categoryName,
         'Servicio',
         [
-          ('Ubicado en', catalog.elementById(s.elementId)?.name ?? s.element),
+          ('Ubicado en', serviceElement?.name ?? s.element),
+          ('Código del elemento', serviceElement?.code ?? ''),
+          (
+            'Geometría del elemento',
+            serviceElement == null ? '' : elementGeometryLabel(serviceElement),
+          ),
+          (
+            'Superficie del elemento',
+            serviceElement?.areaM2 == null
+                ? ''
+                : elementAreaLabel(serviceElement!),
+          ),
           ('Zona', s.zone),
           ('Horario', s.schedule),
         ],
-        null,
-        catalog.elementById(s.elementId)?.located ?? false,
+        serviceElement?.provenance,
+        serviceElement?.located ?? false,
       ),
       _ => ('', '', const [], null, false),
     };
   }
-}
-
-String _area(double? m2) {
-  if (m2 == null) return '';
-  return m2 >= 10000
-      ? '${(m2 / 10000).toStringAsFixed(2)} ha (${m2.round()} m²)'
-      : '${m2.round()} m²';
 }
 
 String _coverage(String status) => switch (status) {

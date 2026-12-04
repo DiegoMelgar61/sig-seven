@@ -153,3 +153,18 @@ class PlanRouteTests(TestCase):
 
     def test_get_is_not_allowed(self):
         self.assertEqual(self.client.get(ROUTE_URL).status_code, 405)
+
+    def test_non_finite_inputs_are_rejected_before_routing(self):
+        self.client.raise_request_exception = False
+        origin = {'lat': -17.7750, 'lon': -63.1945}
+        destination = {'lat': -17.7745, 'lon': -63.1940}
+        for override, field in [
+            ({'origin': {**origin, 'lat': 'NaN'}}, 'origin'),
+            ({'destination': {**destination, 'lon': 'NaN'}}, 'destination'),
+            ({'max_snap_m': 'NaN'}, 'max_snap_m'),
+        ]:
+            with self.subTest(field=field):
+                response = self.client.post(ROUTE_URL, {'origin': origin, 'destination': destination, **override},
+                                            format='json')
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.json())

@@ -103,7 +103,7 @@ class Provenance(models.Model):
         errors = {}
         if self.source_id and self.source.reuse_status == ReuseStatus.BLOCKED:
             errors['source'] = 'La fuente está bloqueada: su reutilización no está autorizada.'
-        if self.verification_status == VerificationStatus.VERIFIED and not self.notes:
+        if self.verification_status == VerificationStatus.VERIFIED and not self.notes.strip():
             errors['notes'] = 'Registrar la evidencia de la verificación en las observaciones.'
         return errors
 
@@ -113,6 +113,10 @@ def _geometry_errors(geometry, field, allowed):
         return {}
     if geometry.geom_type not in allowed:
         return {field: f'Tipo de geometría no admitido: {geometry.geom_type}.'}
+    if geometry.empty:
+        return {field: 'Geometría vacía: deja la ubicación pendiente en lugar de guardar una figura vacía.'}
+    if geometry.srid != 4326:
+        return {field: 'La geometría debe estar en WGS84 (SRID 4326).'}
     if not geometry.valid:
         return {field: f'Geometría inválida: {geometry.valid_reason}.'}
     return {}
@@ -176,8 +180,13 @@ class Category(models.Model):
         return self.name
 
     def clean(self):
-        if self.parent_id and self.parent_id == self.pk:
-            raise ValidationError({'parent': 'Una categoría no puede ser su propia madre.'})
+        seen = {self.pk}
+        parent_id = self.parent_id
+        while parent_id is not None:
+            if parent_id in seen:
+                raise ValidationError({'parent': 'La jerarquía de categorías no admite ciclos.'})
+            seen.add(parent_id)
+            parent_id = Category.objects.filter(pk=parent_id).values_list('parent_id', flat=True).first()
 
 
 class SpatialElement(Provenance):

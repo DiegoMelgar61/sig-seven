@@ -39,6 +39,10 @@ class CampusApi {
     for (final u in await _all('$_base/unidades/')) OrgUnit.fromJson(u),
   ];
 
+  Future<SpatialElement> element(int id) async => SpatialElement.fromFeature(
+    await _client.getJson('$_base/elementos/$id/') as Map<String, dynamic>,
+  );
+
   Future<List<Service>> services() async => [
     for (final s in await _all('$_base/servicios/')) Service.fromJson(s),
   ];

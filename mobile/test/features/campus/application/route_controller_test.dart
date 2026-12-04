@@ -90,6 +90,28 @@ void main() {
     expect(c.status, RouteStatus.idle);
   });
 
+  for (final end in RouteEnd.values) {
+    test(
+      'una respuesta pendiente no interrumpe la elección de ${end.name}',
+      () async {
+        c
+          ..setOrigin(a)
+          ..setDestination(b);
+        final pending = c.calculate();
+        c.pick(end);
+        api.calls.single.complete(RouteResult.fromJson(routeJson()));
+        await pending;
+        expect(c.isPicking, isTrue);
+        expect(c.canCalculate, isFalse);
+        expect(c.result, isNull);
+        final next = const LatLng(-17.7753, -63.194);
+        c.mapTapped(next);
+        expect(end == RouteEnd.origin ? c.origin : c.destination, next);
+        expect(c.canCalculate, isTrue);
+      },
+    );
+  }
+
   test('error de red permite reintentar; limpiar vuelve al inicio', () async {
     c
       ..setOrigin(a, fromUserLocation: true)

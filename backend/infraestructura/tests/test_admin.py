@@ -6,7 +6,7 @@ from ..models import SpatialElement
 from .support import seed_base
 
 MODELS = ('datasource', 'campus', 'zone', 'category', 'spatialelement', 'organizationalunit',
-          'elementservice', 'path')
+          'elementservice')
 
 
 class AdminTests(TestCase):
@@ -20,6 +20,8 @@ class AdminTests(TestCase):
             for page in ('', 'add/'):
                 response = self.client.get(f'/admin/infraestructura/{model}/{page}')
                 self.assertEqual(response.status_code, 200, f'{model} {page}')
+        self.assertEqual(self.client.get('/admin/infraestructura/path/').status_code, 200)
+        self.assertEqual(self.client.get('/admin/infraestructura/path/add/').status_code, 403)
 
     def test_labels_are_spanish(self):
         response = self.client.get('/admin/infraestructura/')

@@ -58,8 +58,10 @@ class CampusPointingController extends ChangeNotifier {
 
   /// Pide permisos y se suscribe a los sensores. Puede repetirse (reintento o regreso a la app).
   Future<void> start() async {
-    await stop();
-    final session = ++_session;
+    final stopping = stop();
+    final session = _session;
+    await stopping;
+    if (_disposed || session != _session) return;
     // Una lectura vieja no debe identificar nada tras volver a la app
     fix = heading = _lastReading = result = _scene = null;
     _recent.clear();

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:apunta_descubre/features/campus/domain/geometry.dart';
@@ -11,6 +12,18 @@ import 'package:flutter_test/flutter_test.dart';
 import '../fixtures.dart';
 
 final building = element(1, box(-10, 30, 10, 40), name: 'Módulo 236');
+
+class _PendingPermission extends FakeSensors {
+  final permission = Completer<LocationAccess>();
+
+  @override
+  Future<LocationAccess> requestLocation() {
+    requests++;
+    return requests == 1
+        ? permission.future
+        : Future.value(LocationAccess.granted);
+  }
+}
 
 /// Abre el modo Apuntar desde una pantalla anterior y devuelve lo que elija el usuario.
 Future<List<SpatialElement?>> open(
@@ -62,6 +75,22 @@ PointShape pointAt(double bearing, [double d = 45]) => PointShape(
 );
 
 void main() {
+  testWidgets('un permiso tardío no inicia lecturas en segundo plano', (
+    tester,
+  ) async {
+    final sensors = _PendingPermission();
+    await open(tester, sensors, [building]);
+    expect(sensors.requests, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    sensors.permission.complete(LocationAccess.granted);
+    await tester.pump();
+    expect(sensors.gps.hasListener || sensors.compass.hasListener, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(sensors.requests, 2);
+    expect(sensors.gps.hasListener && sensors.compass.hasListener, isTrue);
+  });
+
   testWidgets('identifica, muestra la procedencia y abre la ficha', (
     tester,
   ) async {

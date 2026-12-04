@@ -55,12 +55,22 @@ class CampusCatalog {
       if (u.locations.any((l) => l.elementId == element.id)) u,
   ];
 
-  /// Código de categoría más sus hijas directas, como el filtro de la API.
-  Set<String> categoryWithChildren(String code) => {
-    code,
-    for (final c in categories)
-      if (c.parent == code) c.code,
-  };
+  /// Código de categoría más sus descendientes, como el filtro de la API.
+  Set<String> categoryWithChildren(String code) {
+    final children = <String, List<String>>{};
+    for (final category in categories) {
+      if (category.parent case final parent?) {
+        (children[parent] ??= []).add(category.code);
+      }
+    }
+    final pending = [code];
+    final visited = <String>{};
+    while (pending.isNotEmpty) {
+      final next = pending.removeLast();
+      if (visited.add(next)) pending.addAll(children[next] ?? const []);
+    }
+    return visited;
+  }
 
   String categoryName(String code) {
     for (final c in categories) {
@@ -80,13 +90,19 @@ class CampusCatalog {
 
   /// Mismo registro (tipo e id) en este catálogo; null si dejó de existir.
   Object? find(Object item) => switch (item) {
-    Zone z => zones.where((x) => x.id == z.id).firstOrNull,
+    Zone z => zones.where((x) => x.id == z.id && x.code == z.code).firstOrNull,
     CampusPath p => paths.where((x) => x.id == p.id).firstOrNull,
-    SpatialElement e => elementById(e.id),
-    OrgUnit u => units.where((x) => x.id == u.id).firstOrNull,
+    SpatialElement e => elementByIdentity(e.id, e.code),
+    OrgUnit u =>
+      units.where((x) => x.id == u.id && x.code == u.code).firstOrNull,
     Service s => services.where((x) => x.id == s.id).firstOrNull,
     _ => null,
   };
+
+  SpatialElement? elementByIdentity(int id, String code) {
+    final element = elementById(id);
+    return element?.code == code ? element : null;
+  }
 
   /// Huella de la red de senderos: cambia solo si un tramo se agrega, quita, mueve o cambia de tipo
   /// o verificación (lo que puede invalidar un recorrido calculado).

@@ -214,7 +214,7 @@ class _MapScreenState extends State<MapScreen> {
       else
         'Buscando GPS…',
       'Rumbo: ${_heading?.round() ?? '--'}°   Cercanos: ${_nearby.length}',
-      if (_error != null) _error!,
+      ?_error,
     ];
     return Container(
       width: double.infinity,

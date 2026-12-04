@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -31,6 +32,8 @@ class ApiClient {
     : _client = client ?? http.Client(),
       baseUri = Uri.parse(baseUrl);
 
+  void close() => _client.close();
+
   /// GET de [path] (relativo a la base) o de una URL absoluta del backend.
   Future<dynamic> getJson(String path, {Map<String, String>? query}) =>
       _send(() => _client.get(_resolve(path, query)));
@@ -43,6 +46,27 @@ class ApiClient {
       body: jsonEncode(body),
     ),
   );
+
+  Future<dynamic> postMultipart(
+    String path,
+    http.MultipartFile file, {
+    Future<void>? abortTrigger,
+  }) async {
+    final stop = Completer<void>();
+    final request = http.AbortableMultipartRequest(
+      'POST',
+      _resolve(path, null),
+      abortTrigger: Future.any([stop.future, ?abortTrigger]),
+    )..files.add(file);
+    request.followRedirects = false;
+    try {
+      return await _send(
+        () async => http.Response.fromStream(await _client.send(request)),
+      );
+    } finally {
+      stop.complete();
+    }
+  }
 
   Future<dynamic> _send(Future<http.Response> Function() request) async {
     final http.Response response;

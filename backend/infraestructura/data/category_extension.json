@@ -1,0 +1,7 @@
+[
+  {"code": "AUDITORIO", "name": "Auditorio", "parent": "EDIFICACION", "geometry_kind": ""},
+  {"code": "GIMNASIO", "name": "Gimnasio", "parent": "DEPORTE", "geometry_kind": ""},
+  {"code": "ESTADIO", "name": "Estadio", "parent": "DEPORTE", "geometry_kind": "POLIGONO"},
+  {"code": "GUARDERIA", "name": "Guardería", "parent": "SERVICIO", "geometry_kind": ""},
+  {"code": "HOSPITAL_VETERINARIO", "name": "Hospital veterinario", "parent": "SERVICIO", "geometry_kind": ""}
+]

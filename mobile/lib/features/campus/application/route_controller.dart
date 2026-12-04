@@ -32,6 +32,7 @@ class RouteController extends ChangeNotifier {
 
   /// Cada pedido lleva un número; una respuesta vieja (puntos ya cambiados) se descarta.
   int _request = 0;
+  int get inputVersion => _request;
 
   bool get isPicking =>
       status == RouteStatus.pickingOrigin ||
@@ -39,9 +40,12 @@ class RouteController extends ChangeNotifier {
   bool get canCalculate =>
       origin != null &&
       destination != null &&
+      !isPicking &&
       status != RouteStatus.calculating;
 
   void pick(RouteEnd end) {
+    // La elección debe prevalecer aunque el cálculo anterior llegue antes del toque.
+    _request++;
     status = end == RouteEnd.origin
         ? RouteStatus.pickingOrigin
         : RouteStatus.pickingDestination;
@@ -134,5 +138,11 @@ class RouteController extends ChangeNotifier {
     _request++;
     result = null;
     errorMessage = null;
+  }
+
+  @override
+  void dispose() {
+    _request++;
+    super.dispose();
   }
 }

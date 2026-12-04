@@ -61,9 +61,9 @@ class _CampusPointingScreenState extends State<CampusPointingScreen>
   /// En segundo plano no se leen sensores; al volver (por ejemplo, de Ajustes) se reintenta.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && _c.listening) {
-      _stoppedInBackground = true;
-      _c.stop();
+    if (state == AppLifecycleState.paused) {
+      _stoppedInBackground = _c.listening || _c.phase == PointingPhase.starting;
+      if (_stoppedInBackground) _c.stop();
     } else if (state == AppLifecycleState.resumed &&
         (_stoppedInBackground ||
             _c.phase == PointingPhase.locationOff ||
@@ -252,7 +252,7 @@ class _CandidateTile extends StatelessWidget {
             if (!e.provenance.verified)
               Text(
                 verificationLabel(e.provenance.verificationStatus),
-                style: TextStyle(color: Colors.orange.shade800),
+                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               ),
           ],
         ),
@@ -283,15 +283,19 @@ class _Radar extends StatelessWidget {
       label: 'Vista de orientación con ${result.candidates.length} candidatos',
       child: SizedBox(
         height: 200,
-        child: CustomPaint(
-          painter: _RadarPainter(
-            result,
-            maxDistanceM,
-            toleranceDeg,
-            scheme.primary,
-            scheme.outline,
+        child: RepaintBoundary(
+          child: ClipRect(
+            child: CustomPaint(
+              painter: _RadarPainter(
+                result,
+                maxDistanceM,
+                toleranceDeg,
+                scheme.primary,
+                scheme.outline,
+              ),
+              size: Size.infinite,
+            ),
           ),
-          size: Size.infinite,
         ),
       ),
     );
@@ -315,7 +319,10 @@ class _RadarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height - 8);
-    final radius = size.height - 16;
+    final radius = math.max(
+      0.0,
+      math.min(size.height - 16, size.width / 2 - 8),
+    );
     final line = Paint()
       ..color = muted
       ..style = PaintingStyle.stroke;
@@ -346,7 +353,12 @@ class _RadarPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RadarPainter old) => old.result != result;
+  bool shouldRepaint(_RadarPainter old) =>
+      old.result != result ||
+      old.maxDistanceM != maxDistanceM ||
+      old.toleranceDeg != toleranceDeg ||
+      old.accent != accent ||
+      old.muted != muted;
 }
 
 class _Waiting extends StatelessWidget {

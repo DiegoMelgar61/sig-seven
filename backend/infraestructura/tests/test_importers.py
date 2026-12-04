@@ -171,4 +171,4 @@ class CommandTests(TestCase):
         out = io.StringIO()
         call_command('check_infrastructure', stdout=out)
         self.assertIn('MOD: 3 tramos, 2 componente(s)', out.getvalue())
-        self.assertIn('no apta todavía para navegación', out.getvalue())
+        self.assertIn('falta verificarla en campo', out.getvalue())

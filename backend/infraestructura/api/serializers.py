@@ -1,10 +1,17 @@
+import json
+from math import isfinite
+
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
+
+from ocr.services.images import InvalidPhoto, prepare_photo
 
 from ..models import Campus, Category, ElementService, OrganizationalUnit, Path, SpatialElement, Zone
 from ..services.route_network import DEFAULT_MAX_SNAP_M, MAX_SNAP_LIMIT_M
 
 PROVENANCE = ('verification_status', 'source', 'attribution')
+# Identificador y versión en la fuente (p. ej. way/123 de OSM); vacíos si la fuente no los informa
+ORIGIN = ('source_ref', 'source_version')
 
 
 class ProvenanceMixin(serializers.Serializer):
@@ -13,8 +20,14 @@ class ProvenanceMixin(serializers.Serializer):
     attribution = serializers.CharField(source='source.attribution', read_only=True)
 
 
-def _round(value):
-    return round(value.sq_m if hasattr(value, 'sq_m') else value.m, 1)
+class AreaMixin(serializers.Serializer):
+    area_m2 = serializers.FloatField(source='area', read_only=True, allow_null=True)
+    area_status = serializers.SerializerMethodField()
+
+    def get_area_status(self, obj):
+        if obj.invalid_geometry:
+            return 'INVALID_GEOMETRY'
+        return 'AVAILABLE' if obj.area is not None else 'UNAVAILABLE'
 
 
 class CampusSerializer(serializers.ModelSerializer):
@@ -25,17 +38,14 @@ class CampusSerializer(serializers.ModelSerializer):
         fields = ('id', 'code', 'name', 'zones')
 
 
-class ZoneSerializer(ProvenanceMixin, GeoFeatureModelSerializer):
+class ZoneSerializer(AreaMixin, ProvenanceMixin, GeoFeatureModelSerializer):
     campus = serializers.CharField(source='campus.code', read_only=True)
-    area_m2 = serializers.SerializerMethodField()
 
     class Meta:
         model = Zone
         geo_field = 'geometry'
-        fields = ('id', 'code', 'name', 'campus', 'coverage_status', 'area_m2') + PROVENANCE
-
-    def get_area_m2(self, obj):
-        return _round(obj.area)
+        fields = ('id', 'code', 'name', 'campus', 'coverage_status', 'area_m2', 'area_status') + PROVENANCE + ORIGIN
+        read_only_fields = ORIGIN
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -46,24 +56,18 @@ class CategorySerializer(serializers.ModelSerializer):
         fields = ('id', 'code', 'name', 'parent', 'geometry_kind')
 
 
-class ElementSerializer(ProvenanceMixin, GeoFeatureModelSerializer):
+class ElementSerializer(AreaMixin, ProvenanceMixin, GeoFeatureModelSerializer):
     zone = serializers.CharField(source='zone.code', read_only=True)
     category = serializers.CharField(source='category.code', read_only=True)
     category_name = serializers.CharField(source='category.name', read_only=True)
     parent = serializers.CharField(source='parent.code', default=None, read_only=True)
-    area_m2 = serializers.SerializerMethodField()
 
     class Meta:
         model = SpatialElement
         geo_field = 'geometry'
         fields = ('id', 'code', 'name', 'zone', 'category', 'category_name', 'parent', 'floor',
-                  'area_m2', 'captured_at', 'notes') + PROVENANCE
-
-    def get_area_m2(self, obj):
-        # Solo los polígonos tienen superficie; un punto o un elemento sin ubicar da null
-        if obj.geometry is None or obj.geometry.geom_type == 'Point':
-            return None
-        return _round(obj.area)
+                  'area_m2', 'area_status', 'captured_at', 'notes') + PROVENANCE + ORIGIN
+        read_only_fields = ORIGIN
 
 
 class UnitLocationSerializer(serializers.Serializer):
@@ -104,15 +108,21 @@ class PathSerializer(ProvenanceMixin, GeoFeatureModelSerializer):
     class Meta:
         model = Path
         geo_field = 'geometry'
-        fields = ('id', 'zone', 'path_type', 'osm_class', 'surface', 'name', 'length_m') + PROVENANCE
+        fields = ('id', 'zone', 'path_type', 'osm_class', 'surface', 'name', 'length_m') + PROVENANCE + ORIGIN
+        read_only_fields = ORIGIN
 
     def get_length_m(self, obj):
-        return _round(obj.length)
+        return obj.length.m
+
+
+def require_finite(value):
+    if not isfinite(value):
+        raise serializers.ValidationError('Debe ser un número finito.')
 
 
 class CoordinateSerializer(serializers.Serializer):
-    lat = serializers.FloatField(min_value=-90, max_value=90)
-    lon = serializers.FloatField(min_value=-180, max_value=180)
+    lat = serializers.FloatField(min_value=-90, max_value=90, validators=[require_finite])
+    lon = serializers.FloatField(min_value=-180, max_value=180, validators=[require_finite])
 
 
 class RouteRequestSerializer(serializers.Serializer):
@@ -121,4 +131,37 @@ class RouteRequestSerializer(serializers.Serializer):
     destination = CoordinateSerializer()
     include_internal_roads = serializers.BooleanField(default=False)
     avoid_steps = serializers.BooleanField(default=False)
-    max_snap_m = serializers.FloatField(default=DEFAULT_MAX_SNAP_M, min_value=1, max_value=MAX_SNAP_LIMIT_M)
+    max_snap_m = serializers.FloatField(default=DEFAULT_MAX_SNAP_M, min_value=1, max_value=MAX_SNAP_LIMIT_M,
+                                        validators=[require_finite])
+
+
+class PhotoUploadSerializer(serializers.Serializer):
+    photo = serializers.FileField()
+
+    def validate_photo(self, photo):
+        try:
+            return prepare_photo(photo)
+        except InvalidPhoto as error:
+            raise serializers.ValidationError(str(error)) from error
+
+
+def serialize_candidate(candidate):
+    element = candidate.element
+    entity = candidate.target if candidate.kind != 'service' else element
+    geometry = element.geometry if element is not None else None
+    return {
+        'kind': candidate.kind,
+        'id': candidate.target.pk,
+        'code': entity.code if candidate.kind != 'service' else None,
+        'name': candidate.target.category.name if candidate.kind == 'service' else entity.name,
+        'category': element.category.name if candidate.kind == 'element' else (
+            candidate.target.category.name if candidate.kind == 'service' else entity.get_unit_type_display()),
+        'element_id': element.pk if element is not None else None,
+        'element_code': element.code if element is not None else None,
+        'zone': element.zone.code if element is not None else None,
+        'geometry': json.loads(geometry.geojson) if geometry is not None else None,
+        'source': entity.source.code,
+        'attribution': entity.source.attribution,
+        'verification_status': entity.verification_status,
+        'evidence': {'type': candidate.evidence_type, 'label': candidate.evidence},
+    }

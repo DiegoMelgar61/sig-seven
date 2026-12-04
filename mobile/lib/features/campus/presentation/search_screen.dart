@@ -50,9 +50,19 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _results() {
     final catalog = widget.controller.catalog;
-    final results = search(catalog, _query, kinds: _kinds);
+    final results = search(
+      catalog,
+      _query,
+      kinds: _kinds,
+      infrastructure: widget.controller.filteredElements,
+    );
     return Column(
       children: [
+        if (widget.controller.hasElementFilters)
+          TextButton(
+            onPressed: widget.controller.clearElementFilters,
+            child: const Text('Limpiar filtros de infraestructura'),
+          ),
         SizedBox(
           height: 52,
           child: ListView(

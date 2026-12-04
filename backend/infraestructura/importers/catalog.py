@@ -3,9 +3,10 @@ import json
 from pathlib import Path
 
 from ..models import Campus, Category, DataSource, OrganizationalUnit, UnitType
-from .plan import Ref, plan_row
+from .plan import UPDATE, Ref, plan_row
 
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / 'data' / 'catalog.json'
+CATEGORY_EXTENSION_PATH = DEFAULT_PATH.with_name('category_extension.json')
 SYLLABUS_SOURCE = 'CONSIGNA_INF442'
 
 
@@ -31,4 +32,22 @@ def plan(catalog):
         values = {'name': row['name'], 'unit_type': UnitType.FACULTY, 'source': Ref(DataSource, SYLLABUS_SOURCE),
                   'source_ref': row['ref'], 'notes': f'Texto en la consigna: «{row["text"]}».'}
         changes.append(plan_row('unidades', row['code'], OrganizationalUnit, {'code': row['code']}, values))
+    return changes
+
+
+def plan_category_extension():
+    """Amplía solo el vocabulario; no reclasifica registros ni importa geometrías."""
+    changes = []
+    for row in load(CATEGORY_EXTENSION_PATH):
+        code, name = row['code'], row['name']
+        if Category.objects.filter(name__iexact=name).exclude(code=code).exists():
+            raise ValueError(f'Ya existe una categoría equivalente a {name}.')
+        parent = Ref(Category, row['parent'])
+        if parent.resolve() is None:
+            raise ValueError(f'Falta la categoría madre {row["parent"]}.')
+        change = plan_row('categorías', code, Category, {'code': code},
+                          {'name': name, 'parent': parent, 'geometry_kind': row['geometry_kind']})
+        if change.action == UPDATE:
+            raise ValueError(f'La categoría {code} ya existe con atributos distintos; requiere revisión.')
+        changes.append(change)
     return changes

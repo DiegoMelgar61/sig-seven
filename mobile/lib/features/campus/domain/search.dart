@@ -56,6 +56,7 @@ List<SearchResult> search(
   CampusCatalog catalog,
   String query, {
   Set<SearchKind> kinds = const {...SearchKind.values},
+  Iterable<SpatialElement>? infrastructure,
 }) {
   final results = <SearchResult>[];
   if (kinds.contains(SearchKind.zone)) {
@@ -95,7 +96,7 @@ List<SearchResult> search(
     );
   }
   if (kinds.contains(SearchKind.element)) {
-    for (final e in catalog.elements) {
+    for (final e in infrastructure ?? catalog.elements) {
       if (_matches(query, [e.name, e.code, e.categoryName])) {
         results.add(
           SearchResult(
@@ -135,11 +136,12 @@ List<SearchResult> search(
   return results;
 }
 
-/// Filtro del listado de infraestructura: nombre/código y categoría (con hijas).
+/// Filtro compartido por mapa y tabla: nombre/código, zona y rama temática.
 List<SpatialElement> filterElements(
   CampusCatalog catalog, {
   String query = '',
   String? category,
+  String? zone,
 }) {
   final codes = category == null
       ? null
@@ -147,10 +149,14 @@ List<SpatialElement> filterElements(
   return [
     for (final e in catalog.elements)
       if ((codes == null || codes.contains(e.category)) &&
-          _matches(query, [e.name, e.code, e.categoryName]))
+          (zone == null || zone == e.zone) &&
+          matchesElementQuery(e, query))
         e,
   ];
 }
+
+bool matchesElementQuery(SpatialElement element, String query) =>
+    _matches(query, [element.name, element.code]);
 
 /// Modelo del catálogo correspondiente a un resultado de búsqueda.
 Object? resolveResult(CampusCatalog catalog, SearchResult r) {

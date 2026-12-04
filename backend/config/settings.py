@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     'poi',
     'recognition',
     'infraestructura',
+    'ocr',
 ]
 
 MIDDLEWARE = [

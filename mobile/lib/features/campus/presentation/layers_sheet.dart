@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../application/campus_controller.dart';
+import '../domain/geometry.dart';
+import 'infrastructure_filters.dart';
 import 'map_style.dart';
 
 /// Capas y leyenda en un mismo panel: cada interruptor muestra el símbolo que usa el mapa.
@@ -33,6 +35,14 @@ class LayersSheet extends StatelessWidget {
                 value: controller.isVisible(layer),
                 onChanged: (_) => controller.toggleLayer(layer),
               ),
+            if (controller.status == LoadStatus.ready)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: _thematicFilters(),
+              ),
             ListTile(
               dense: true,
               leading: const SizedBox(
@@ -61,6 +71,48 @@ class LayersSheet extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _thematicFilters() {
+    final matches = controller.filteredElements;
+    final show = controller.isVisible(MapLayer.infrastructure);
+    final visible = matches.where((element) => show && element.located);
+    final style = layerStyles[MapLayer.infrastructure]!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Filtros de infraestructura'),
+        const SizedBox(height: 6),
+        InfrastructureFilters(controller: controller),
+        Text('${matches.length} elemento(s) · ${visible.length} en el mapa'),
+        if (visible.isNotEmpty) ...[
+          if (visible.any((element) => element.shape is PointShape))
+            Row(
+              children: [
+                LegendSwatch(style),
+                const SizedBox(width: 8),
+                const Text('Puntos de infraestructura'),
+              ],
+            ),
+          if (visible.any((element) => element.shape is PolygonShape))
+            Row(
+              children: [
+                LegendSwatch(
+                  LayerStyle(
+                    '',
+                    '',
+                    style.color,
+                    LegendSymbol.area,
+                    strokeWidth: 2,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text('Polígonos de infraestructura'),
+              ],
+            ),
+        ],
+      ],
     );
   }
 }

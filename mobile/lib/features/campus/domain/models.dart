@@ -37,6 +37,7 @@ class Zone {
   final String campus;
   final String coverageStatus;
   final double? areaM2;
+  final String? areaStatus;
   final PolygonShape shape;
   final Provenance provenance;
 
@@ -47,6 +48,7 @@ class Zone {
     required this.campus,
     required this.coverageStatus,
     this.areaM2,
+    this.areaStatus,
     required this.shape,
     required this.provenance,
   });
@@ -60,6 +62,7 @@ class Zone {
       campus: p['campus'] as String? ?? '',
       coverageStatus: p['coverage_status'] as String? ?? '',
       areaM2: (p['area_m2'] as num?)?.toDouble(),
+      areaStatus: p['area_status'] as String?,
       shape: Shape.fromGeoJson(f['geometry']) as PolygonShape,
       provenance: Provenance.fromJson(p),
     );
@@ -139,6 +142,8 @@ class SpatialElement {
   final String? parent;
   final String floor;
   final double? areaM2;
+  final String? areaStatus;
+  final String? geometryType;
 
   /// Descripción y metadatos de captura registrados con el elemento (texto libre del backend).
   final String notes;
@@ -160,13 +165,15 @@ class SpatialElement {
     this.parent,
     this.floor = '',
     this.areaM2,
+    this.areaStatus,
+    this.geometryType,
     this.notes = '',
     this.capturedAt,
     this.shape,
     required this.provenance,
   });
 
-  bool get located => shape != null;
+  bool get located => shape != null && areaStatus != 'INVALID_GEOMETRY';
 
   factory SpatialElement.fromFeature(Map<String, dynamic> f) {
     final p = _props(f);
@@ -180,9 +187,14 @@ class SpatialElement {
       parent: p['parent'] as String?,
       floor: p['floor'] as String? ?? '',
       areaM2: (p['area_m2'] as num?)?.toDouble(),
+      areaStatus: p['area_status'] as String?,
+      geometryType:
+          (f['geometry'] as Map<String, dynamic>?)?['type'] as String?,
       notes: p['notes'] as String? ?? '',
       capturedAt: p['captured_at'] as String?,
-      shape: Shape.fromGeoJson(f['geometry']),
+      shape: p['area_status'] == 'INVALID_GEOMETRY'
+          ? null
+          : Shape.fromGeoJson(f['geometry']),
       provenance: Provenance.fromJson(p),
     );
   }

@@ -3,13 +3,14 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
-import '../../places/presentation/map_screen.dart';
-import '../../pointing/presentation/campus_pointing_screen.dart';
+import '../../../core/api_client.dart';
+import '../../photo_search/domain/photo_result.dart';
 import '../application/campus_controller.dart';
 import '../application/route_controller.dart';
 import '../data/campus_api.dart';
 import '../domain/geometry.dart';
 import '../domain/models.dart';
+import 'campus_actions.dart';
 import 'info_panel.dart';
 import 'infrastructure_list_screen.dart';
 import 'layers_sheet.dart';
@@ -33,12 +34,20 @@ class CampusMapScreen extends StatefulWidget {
 
   /// Las pruebas lo desactivan para no descargar teselas.
   final bool showTiles;
+  final WidgetBuilder? photoSearchBuilder;
+  final Widget Function(BuildContext, List<SpatialElement>)? pointingBuilder;
+  final WidgetBuilder? placesBuilder;
+  final ApiClient? apiClient;
 
   const CampusMapScreen({
     super.key,
     this.controller,
     this.routeController,
     this.showTiles = true,
+    this.photoSearchBuilder,
+    this.pointingBuilder,
+    this.placesBuilder,
+    this.apiClient,
   });
 
   @override
@@ -46,10 +55,10 @@ class CampusMapScreen extends StatefulWidget {
 }
 
 class _CampusMapScreenState extends State<CampusMapScreen> {
-  late final CampusController _c =
-      widget.controller ?? CampusController(CampusApi());
+  late final _api = CampusApi(widget.apiClient);
+  late final CampusController _c = widget.controller ?? CampusController(_api);
   late final RouteController _r =
-      widget.routeController ?? RouteController(CampusApi());
+      widget.routeController ?? RouteController(_api);
   final _scaffold = GlobalKey<ScaffoldState>();
   final _map = MapController();
   final _zoneHits = LayerHitNotifier<Object>(null);
@@ -60,6 +69,8 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   bool _initialFitDone = false;
   bool _locating = false;
   LatLng? _user;
+  int _selectionIntent = 0;
+  int _cameraIntent = 0;
 
   /// Panel "Cómo llegar" abierto; mientras tanto se oculta la ficha de selección.
   bool _routing = false;
@@ -116,21 +127,27 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     if (!mounted) return;
     setState(() {});
     final result = _r.result;
-    if (result != null && result.isFound && !identical(result, _fittedRoute)) {
+    if (_routing &&
+        result != null &&
+        result.isFound &&
+        !identical(result, _fittedRoute)) {
       _fittedRoute = result;
       _fit([...result.line!, ?_r.origin, ?_r.destination]);
     }
   }
 
   void _openRouting() {
-    _c.select(null);
+    _selectionIntent++;
     setState(() => _routing = true);
     if (_r.origin == null) _r.pick(RouteEnd.origin);
+    if (_r.result?.line case final line?) {
+      _fit([...line, ?_r.origin, ?_r.destination]);
+    }
   }
 
   void _closeRouting() {
-    _r.clear();
     setState(() => _routing = false);
+    if (_c.selection case final item?) _fit(_c.catalog.focusPoints(item));
   }
 
   /// Pulsación larga: atajo para fijar el origen y luego el destino sin abrir menús.
@@ -144,8 +161,16 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   }
 
   Future<void> _useMyLocationAsOrigin() async {
+    final inputVersion = _r.inputVersion;
+    final status = _r.status;
     final p = await _position();
-    if (p != null && mounted) _r.setOrigin(p, fromUserLocation: true);
+    if (p != null &&
+        mounted &&
+        _routing &&
+        _r.inputVersion == inputVersion &&
+        _r.status == status) {
+      _r.setOrigin(p, fromUserLocation: true);
+    }
   }
 
   /// Encuadra MOD y CAM una vez; el usuario puede desplazarse libremente a VAL u otras sedes.
@@ -161,70 +186,138 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   }
 
   void _fit(List<LatLng> points) {
-    if (points.isEmpty || !_mapReady) return;
-    if (points.length == 1) {
-      _map.move(points.first, _maxFitZoom);
-      return;
-    }
-    _map.fitCamera(
-      CameraFit.bounds(
-        bounds: LatLngBounds.fromPoints(points),
-        // Margen para la barra de búsqueda arriba y la ficha abajo
-        padding: const EdgeInsets.fromLTRB(32, 150, 64, 220),
-        maxZoom: _maxFitZoom,
-      ),
-    );
+    if (points.isEmpty) return;
+    final intent = ++_cameraIntent;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_mapReady || intent != _cameraIntent) return;
+      final size = _map.camera.nonRotatedSize;
+      // La ficha tiene espacio propio; el encuadre usa el tamaño real del mapa.
+      _map.fitCamera(
+        CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints(points),
+          padding: EdgeInsets.fromLTRB(
+            size.width * .08,
+            (size.height * .36).clamp(0, 112).toDouble(),
+            size.width * .08,
+            size.height * .12,
+          ),
+          maxZoom: _maxFitZoom,
+        ),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   /// Selecciona y encuadra; si el registro no tiene ubicación solo se muestra su ficha.
   void _show(Object item) {
-    _c.select(item);
+    if (item is Zone && _c.elementZone != null) _c.setElementZone(item.code);
+    final elements = switch (item) {
+      SpatialElement e => [e],
+      OrgUnit u => _c.catalog.locatedElementsOf(u),
+      Service s => [?_c.catalog.elementById(s.elementId)],
+      _ => const <SpatialElement>[],
+    };
+    if (item is Zone && !_c.isVisible(MapLayer.zones)) {
+      _c.toggleLayer(MapLayer.zones);
+    }
+    _c.revealElements(elements);
+    _selectOnMap(item);
     _fit(_c.catalog.focusPoints(item));
+  }
+
+  void _selectOnMap(Object? item) {
+    _selectionIntent++;
+    _cameraIntent++;
+    if (_routing) setState(() => _routing = false);
+    _c.select(item);
   }
 
   void _onLayerTap(LayerHitNotifier<Object> hits) {
     final values = hits.value?.hitValues;
-    if (values != null && values.isNotEmpty) _c.select(values.first);
+    if (values != null && values.isNotEmpty) _selectOnMap(values.first);
   }
 
-  Future<void> _openSearch() async {
-    final item = await Navigator.of(context).push<Object>(
-      MaterialPageRoute(builder: (_) => SearchScreen(controller: _c)),
-    );
-    if (item != null && mounted) _show(item);
+  Future<void> _openCatalogScreen(WidgetBuilder builder) async {
+    final intent = ++_selectionIntent;
+    final item = await Navigator.of(
+      context,
+    ).push<Object>(MaterialPageRoute(builder: builder));
+    if (!mounted || intent != _selectionIntent || item == null) return;
+    final current = _c.catalog.find(item);
+    if (current == null) {
+      _snack('El resultado ya no está en el catálogo.');
+      return;
+    }
+    _show(current);
   }
 
-  Future<void> _openList() async {
-    final item = await Navigator.of(context).push<Object>(
-      MaterialPageRoute(
-        builder: (_) => InfrastructureListScreen(controller: _c),
-      ),
-    );
-    if (item != null && mounted) _show(item);
+  Future<void> _openSearch() =>
+      _openCatalogScreen((_) => SearchScreen(controller: _c));
+
+  Future<void> _openPhotoSearch() async {
+    final builder = widget.photoSearchBuilder;
+    if (builder == null) return;
+    final intent = ++_selectionIntent;
+    final selected = await Navigator.of(
+      context,
+    ).push<PhotoCandidate>(MaterialPageRoute(builder: builder));
+    final id = selected?.elementId;
+    final code = selected?.elementCode;
+    if (!mounted ||
+        intent != _selectionIntent ||
+        id == null ||
+        code == null ||
+        selected?.located != true) {
+      return;
+    }
+    if (_c.catalog.elementByIdentity(id, code)?.located != true ||
+        _c.refreshing) {
+      // El resultado debe existir en la misma instantánea que dibuja el marcador.
+      await _c.load();
+    }
+    if (!mounted || intent != _selectionIntent) return;
+    final element = _c.catalog.elementByIdentity(id, code);
+    if (element == null || !element.located) {
+      _snack('El resultado no tiene una ubicación disponible en el mapa.');
+      return;
+    }
+    _show(element);
   }
+
+  Future<void> _openList() =>
+      _openCatalogScreen((_) => InfrastructureListScreen(controller: _c));
 
   /// Modo Apuntar con los elementos ya cargados (sin peticiones nuevas); vuelve con la ficha elegida.
   Future<void> _openPointing() async {
-    final element = await Navigator.of(context).push<SpatialElement>(
-      MaterialPageRoute(
-        builder: (_) => CampusPointingScreen(elements: _c.catalog.elements),
-      ),
-    );
-    if (element != null && mounted) _show(element);
+    if (widget.pointingBuilder case final builder?) {
+      await _openCatalogScreen(
+        (context) => builder(context, _c.catalog.elements),
+      );
+    }
   }
 
   void _openLayers() {
+    _selectionIntent++;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => SafeArea(child: LayersSheet(controller: _c)),
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SafeArea(child: LayersSheet(controller: _c)),
+      ),
     );
   }
 
   Future<void> _locate() async {
+    final intent = ++_selectionIntent;
     final p = await _position();
-    if (p != null && mounted) _map.move(p, 17);
+    if (p != null && mounted && intent == _selectionIntent) {
+      _cameraIntent++;
+      _map.move(p, 17);
+    }
   }
 
   /// Posición opcional y única, pedida a demanda (sin seguimiento continuo):
@@ -286,50 +379,76 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     return Scaffold(
       key: _scaffold,
       drawer: _drawer(),
-      body: Stack(
-        children: [
-          _mapView(),
-          SafeArea(child: _topBar()),
-          Positioned(
-            right: 12,
-            bottom: _panelOpen ? null : 24,
-            top: _panelOpen ? 170 : null,
-            child: SafeArea(child: _actions()),
-          ),
-          if (_routing)
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: SafeArea(child: _routeCard()),
-            )
-          else if (_c.selection != null)
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: SafeArea(child: _infoCard()),
-            ),
-        ],
+      bottomNavigationBar: CampusActions(
+        onPointing:
+            _c.status == LoadStatus.ready && widget.pointingBuilder != null
+            ? _openPointing
+            : null,
+        onRoute: _routing ? null : _openRouting,
+        onLayers: _openLayers,
+        onTable: _openList,
+        onLocate: _locating ? null : _locate,
+        locating: _locating,
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final panelHeight = constraints.maxHeight * .43;
+          return Column(
+            children: [
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _mapView(),
+                    SafeArea(bottom: false, child: _topBar()),
+                  ],
+                ),
+              ),
+              if (_routing)
+                _routeCard(panelHeight)
+              else if (_c.selection != null)
+                _infoCard(panelHeight),
+            ],
+          );
+        },
       ),
     );
   }
 
-  bool get _panelOpen => _routing || _c.selection != null;
-
   /// Al elegir puntos los toques van al mapa, no a la selección de capas.
   VoidCallback? _layerTap(LayerHitNotifier<Object> hits) =>
-      _r.isPicking ? null : () => _onLayerTap(hits);
+      _routing && _r.isPicking ? null : () => _onLayerTap(hits);
 
   Widget _mapView() {
     final catalog = _c.catalog;
     final selected = _c.selection;
     final zoneStyle = layerStyles[MapLayer.zones]!;
     final infraStyle = layerStyles[MapLayer.infrastructure]!;
+    final zoneFilter = _c.elementZone;
     final located = [
       if (_c.isVisible(MapLayer.infrastructure))
-        for (final e in catalog.elements)
+        for (final e in _c.filteredElements)
           if (e.located) e,
     ];
+    final visibleZones = catalog.zones.where(
+      (zone) => zoneFilter == null || zone.code == zoneFilter,
+    );
+    final visiblePaths = catalog.paths.where(
+      (path) =>
+          (zoneFilter == null || path.zone == zoneFilter) &&
+          _c.isVisible(
+            path.kind == PathKind.pedestrian
+                ? MapLayer.pedestrianPaths
+                : MapLayer.internalRoads,
+          ),
+    );
     final attributions = {
       for (final z in catalog.zones)
         if (z.provenance.attribution.isNotEmpty) z.provenance.attribution,
+      for (final e in located)
+        if (e.provenance.attribution.isNotEmpty) e.provenance.attribution,
+      for (final p in visiblePaths)
+        if (p.provenance.attribution.isNotEmpty) p.provenance.attribution,
     };
     return FlutterMap(
       mapController: _map,
@@ -340,7 +459,9 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
           _mapReady = true;
           _fitInitialZones();
         },
-        onTap: (_, point) => _r.mapTapped(point),
+        onTap: (_, point) {
+          if (_routing) _r.mapTapped(point);
+        },
         onLongPress: (_, point) => _onLongPress(point),
       ),
       children: [
@@ -356,7 +477,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
             child: PolygonLayer<Object>(
               hitNotifier: _zoneHits,
               polygons: [
-                for (final z in catalog.zones)
+                for (final z in visibleZones)
                   for (final rings in z.shape.polygons)
                     Polygon<Object>(
                       points: rings.first,
@@ -404,27 +525,22 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
             hitNotifier: _pathHits,
             minimumHitbox: 14,
             polylines: [
-              for (final p in catalog.paths)
-                if (_c.isVisible(
-                  p.kind == PathKind.pedestrian
-                      ? MapLayer.pedestrianPaths
-                      : MapLayer.internalRoads,
-                ))
-                  Polyline<Object>(
-                    points: p.shape.line,
-                    color: identical(p, selected)
-                        ? selectedColor
-                        : layerStyles[p.kind == PathKind.pedestrian
-                                  ? MapLayer.pedestrianPaths
-                                  : MapLayer.internalRoads]!
-                              .color,
-                    strokeWidth:
-                        layerStyles[p.kind == PathKind.pedestrian
+              for (final p in visiblePaths)
+                Polyline<Object>(
+                  points: p.shape.line,
+                  color: identical(p, selected)
+                      ? selectedColor
+                      : layerStyles[p.kind == PathKind.pedestrian
                                 ? MapLayer.pedestrianPaths
                                 : MapLayer.internalRoads]!
-                            .strokeWidth,
-                    hitValue: p,
-                  ),
+                            .color,
+                  strokeWidth:
+                      layerStyles[p.kind == PathKind.pedestrian
+                              ? MapLayer.pedestrianPaths
+                              : MapLayer.internalRoads]!
+                          .strokeWidth,
+                  hitValue: p,
+                ),
             ],
           ),
         ),
@@ -450,7 +566,9 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                   width: 40,
                   height: 40,
                   child: GestureDetector(
-                    onTap: () => _c.select(e),
+                    onTap: _routing && _r.isPicking
+                        ? null
+                        : () => _selectOnMap(e),
                     child: Icon(
                       Icons.place,
                       size: identical(e, selected) ? 40 : 32,
@@ -520,16 +638,29 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                 Expanded(
                   child: InkWell(
                     onTap: _openSearch,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 14),
-                      child: Text(
-                        'Buscar facultades, zonas, servicios…',
-                        overflow: TextOverflow.ellipsis,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.search, size: 20),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Buscar facultades, zonas, servicios…',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
-                const Icon(Icons.search),
+                if (widget.photoSearchBuilder != null)
+                  IconButton(
+                    tooltip: 'Buscar por foto',
+                    icon: const Icon(Icons.image_search_outlined),
+                    onPressed: _openPhotoSearch,
+                  ),
                 IconButton(
                   tooltip: 'Actualizar datos',
                   icon: const Icon(Icons.refresh),
@@ -546,13 +677,24 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
               child: LinearProgressIndicator(),
             ),
           if (_c.status == LoadStatus.error) _errorBanner(),
-          if (zones.isNotEmpty)
+          if (zones.isNotEmpty || _c.hasElementFilters)
             SizedBox(
               height: 48,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.only(top: 6),
                 children: [
+                  if (_c.hasElementFilters)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ActionChip(
+                        avatar: const Icon(Icons.filter_alt_outlined, size: 16),
+                        label: Text(
+                          'Filtros activos · ${_c.filteredElements.length}',
+                        ),
+                        onPressed: _openLayers,
+                      ),
+                    ),
                   for (final z in zones)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
@@ -591,64 +733,12 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     );
   }
 
-  Widget _actions() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        FloatingActionButton.extended(
-          heroTag: 'point',
-          tooltip: 'Apuntar el celular hacia un edificio',
-          onPressed: _c.status == LoadStatus.ready ? _openPointing : null,
-          icon: const Icon(Icons.explore),
-          label: const Text('Apuntar'),
-        ),
-        const SizedBox(height: 8),
-        FloatingActionButton.small(
-          heroTag: 'route',
-          tooltip: 'Cómo llegar',
-          onPressed: _routing ? null : _openRouting,
-          child: const Icon(Icons.directions_walk),
-        ),
-        const SizedBox(height: 8),
-        FloatingActionButton.small(
-          heroTag: 'layers',
-          tooltip: 'Capas y leyenda',
-          onPressed: _openLayers,
-          child: const Icon(Icons.layers_outlined),
-        ),
-        const SizedBox(height: 8),
-        FloatingActionButton.small(
-          heroTag: 'list',
-          tooltip: 'Listado de infraestructura',
-          onPressed: _openList,
-          child: const Icon(Icons.list_alt),
-        ),
-        const SizedBox(height: 8),
-        FloatingActionButton.small(
-          heroTag: 'locate',
-          tooltip: 'Mi ubicación',
-          onPressed: _locate,
-          child: _locating
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.my_location),
-        ),
-      ],
-    );
-  }
-
-  Widget _routeCard() {
+  Widget _routeCard(double maxHeight) {
     return Card(
       margin: const EdgeInsets.all(12),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.45,
-        ),
-        child: SingleChildScrollView(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
           child: RoutePanel(
             controller: _r,
@@ -661,21 +751,19 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     );
   }
 
-  Widget _infoCard() {
+  Widget _infoCard(double maxHeight) {
     final item = _c.selection!;
     final points = _c.catalog.focusPoints(item);
     return Card(
       margin: const EdgeInsets.all(12),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.4,
-        ),
+        constraints: BoxConstraints(maxHeight: maxHeight),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
           child: InfoPanel(
             item: item,
             catalog: _c.catalog,
-            onClose: () => _c.select(null),
+            onClose: () => _selectOnMap(null),
             onShowOnMap: points.isEmpty ? null : () => _fit(points),
           ),
         ),
@@ -704,6 +792,15 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                 _openSearch();
               },
             ),
+            if (widget.photoSearchBuilder != null)
+              ListTile(
+                leading: const Icon(Icons.image_search_outlined),
+                title: const Text('Buscar por foto'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _openPhotoSearch();
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.list_alt),
               title: const Text('Infraestructura'),
@@ -712,16 +809,17 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                 _openList();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.explore),
-              title: const Text('Apuntar'),
-              subtitle: const Text('Orientá el celular hacia un edificio'),
-              enabled: _c.status == LoadStatus.ready,
-              onTap: () {
-                Navigator.pop(context);
-                _openPointing();
-              },
-            ),
+            if (widget.pointingBuilder != null)
+              ListTile(
+                leading: const Icon(Icons.explore),
+                title: const Text('Apuntar'),
+                subtitle: const Text('Orienta el teléfono hacia un edificio'),
+                enabled: _c.status == LoadStatus.ready,
+                onTap: () {
+                  Navigator.pop(context);
+                  _openPointing();
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.refresh),
               title: const Text('Actualizar datos'),
@@ -733,19 +831,21 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                 _c.load();
               },
             ),
-            const Divider(),
-            // Capacidad histórica conservada, separada del mapa universitario
-            ListTile(
-              leading: const Icon(Icons.account_balance_outlined),
-              title: const Text('Lugares patrimoniales'),
-              subtitle: const Text('Catálogo histórico del casco viejo'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.of(
-                  context,
-                ).push(MaterialPageRoute(builder: (_) => const MapScreen()));
-              },
-            ),
+            if (widget.placesBuilder case final builder?) ...[
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.account_balance_outlined),
+                title: const Text('Lugares patrimoniales'),
+                subtitle: const Text('Catálogo histórico del casco viejo'),
+                onTap: () {
+                  _selectionIntent++;
+                  Navigator.pop(context);
+                  Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute(builder: builder));
+                },
+              ),
+            ],
           ],
         ),
       ),

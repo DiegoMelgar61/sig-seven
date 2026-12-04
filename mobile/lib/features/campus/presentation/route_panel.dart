@@ -35,64 +35,74 @@ class RoutePanel extends StatelessWidget {
               ),
             ),
             IconButton(
-              tooltip: 'Cerrar recorrido',
+              tooltip: 'Ocultar panel de ruta',
               icon: const Icon(Icons.close),
               onPressed: onClose,
             ),
           ],
         ),
-        _endRow(
-          context,
-          label: 'A',
-          title: r.origin == null
-              ? 'Origen sin elegir'
-              : (r.originIsUserLocation
-                    ? 'Origen: tu ubicación'
-                    : 'Origen: punto en el mapa'),
-          picking: r.status == RouteStatus.pickingOrigin,
-          onPick: () => r.pick(RouteEnd.origin),
-          pickTooltip: 'Elegir origen en el mapa',
-          extra: IconButton(
-            tooltip: 'Usar mi ubicación como origen',
-            onPressed: locating ? null : onUseMyLocation,
-            icon: locating
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.my_location),
-          ),
-        ),
-        _endRow(
-          context,
-          label: 'B',
-          title: r.destination == null
-              ? 'Destino sin elegir'
-              : 'Destino: punto en el mapa',
-          picking: r.status == RouteStatus.pickingDestination,
-          onPick: () => r.pick(RouteEnd.destination),
-          pickTooltip: 'Elegir destino en el mapa',
-        ),
-        if (r.isPicking)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              r.status == RouteStatus.pickingOrigin
-                  ? 'Tocá el mapa para elegir el origen.'
-                  : 'Tocá el mapa para elegir el destino.',
-              style: TextStyle(color: Theme.of(context).colorScheme.primary),
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (r.isPicking)
+                  Text(
+                    r.status == RouteStatus.pickingOrigin
+                        ? 'Tocá el mapa para elegir el origen.'
+                        : 'Tocá el mapa para elegir el destino.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                _status(context),
+                _endRow(
+                  context,
+                  label: 'A',
+                  title: r.origin == null
+                      ? 'Origen sin elegir'
+                      : (r.originIsUserLocation
+                            ? 'Origen: tu ubicación'
+                            : 'Origen: punto en el mapa'),
+                  picking: r.status == RouteStatus.pickingOrigin,
+                  onPick: () => r.pick(RouteEnd.origin),
+                  pickTooltip: 'Elegir origen en el mapa',
+                  extra: IconButton(
+                    tooltip: 'Usar mi ubicación como origen',
+                    onPressed: locating ? null : onUseMyLocation,
+                    icon: locating
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location),
+                  ),
+                ),
+                _endRow(
+                  context,
+                  label: 'B',
+                  title: r.destination == null
+                      ? 'Destino sin elegir'
+                      : 'Destino: punto en el mapa',
+                  picking: r.status == RouteStatus.pickingDestination,
+                  onPick: () => r.pick(RouteEnd.destination),
+                  pickTooltip: 'Elegir destino en el mapa',
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Incluir vías internas'),
+                  subtitle: const Text(
+                    'Su tránsito peatonal no está confirmado',
+                  ),
+                  value: r.includeInternalRoads,
+                  onChanged: r.setIncludeInternalRoads,
+                ),
+              ],
             ),
           ),
-        SwitchListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Incluir vías internas'),
-          subtitle: const Text('Su tránsito peatonal no está confirmado'),
-          value: r.includeInternalRoads,
-          onChanged: r.setIncludeInternalRoads,
         ),
-        _status(context),
         const SizedBox(height: 8),
         Row(
           children: [
@@ -100,11 +110,19 @@ class RoutePanel extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: r.canCalculate ? r.calculate : null,
                 icon: const Icon(Icons.directions_walk),
-                label: const Text('Calcular'),
+                label: Text(
+                  r.status == RouteStatus.error ? 'Reintentar' : 'Calcular',
+                ),
               ),
             ),
             const SizedBox(width: 8),
-            TextButton(onPressed: r.clear, child: const Text('Limpiar')),
+            Tooltip(
+              message: 'Borrar recorrido',
+              child: TextButton(
+                onPressed: r.clear,
+                child: const Text('Limpiar'),
+              ),
+            ),
           ],
         ),
       ],
@@ -151,11 +169,9 @@ class RoutePanel extends StatelessWidget {
           ],
         );
       case RouteStatus.error:
-        return Row(
-          children: [
-            Expanded(child: Text(r.errorMessage ?? 'No se pudo calcular.')),
-            TextButton(onPressed: r.calculate, child: const Text('Reintentar')),
-          ],
+        return Semantics(
+          liveRegion: true,
+          child: Text(r.errorMessage ?? 'No se pudo calcular.'),
         );
       case RouteStatus.found || RouteStatus.unavailable when result != null:
         return Column(

@@ -19,8 +19,14 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from infraestructura.api.photo_search import PhotoSearchView
+from ocr.integrations.tesseract import OcrUnavailable, extract_text
+
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/infraestructura/buscar-por-foto/',
+         PhotoSearchView.as_view(extractor=extract_text, extractor_error=OcrUnavailable),
+         name='buscar-por-foto'),
     path('api/infraestructura/', include('infraestructura.api.urls')),
     path('api/', include('poi.api.urls')),
 ]

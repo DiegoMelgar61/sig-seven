@@ -7,6 +7,7 @@ from rest_framework_gis.pagination import GeoJsonPagination
 
 from ..models import (Campus, Category, ElementService, OrganizationalUnit, Path, PathType, SpatialElement,
                       UnitType, Zone)
+from ..services.classification import category_branch
 from ..services.measure import with_area, with_length
 from ..services.route_network import TransitOptions, plan_route
 from . import serializers
@@ -39,8 +40,7 @@ def _choice_param(params, name, choices):
 
 
 def _category_codes(code):
-    # Una categoría incluye a sus hijas directas (por ejemplo, ALIMENTACION → CAFETERIA)
-    return [code] + list(Category.objects.filter(parent__code=code).values_list('code', flat=True))
+    return category_branch(code, Category.objects.values_list('code', 'parent__code'))
 
 
 class CampusViewSet(viewsets.ReadOnlyModelViewSet):
