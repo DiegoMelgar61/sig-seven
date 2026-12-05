@@ -1,0 +1,13 @@
+{
+  "name": "sin_candidatas_revision",
+  "note": "Exclusión TEMPORAL y exploratoria de las referencias señaladas en la Fase 2.A. No cambia estados ni el índice base.",
+  "exclusions": [
+    {"image_id": 38, "reason": "Catedral: escena ambigua (Fase 2.A), pendiente de revisión humana"},
+    {"image_id": 156, "reason": "Catedral: manifestación en la plaza (Fase 2.A), pendiente de revisión humana"},
+    {"image_id": 241, "reason": "Cristo: panorámica de la ciudad (Fase 2.A), pendiente de revisión humana"},
+    {"image_id": 247, "reason": "Cristo: escena de tráfico (Fase 2.A), pendiente de revisión humana"},
+    {"image_id": 204, "reason": "Bolívar: placa conmemorativa confundida con Mujer Cívica (Fase 2.A)"},
+    {"image_id": 205, "reason": "Bolívar: placa conmemorativa confundida con Mujer Cívica (Fase 2.A)"},
+    {"image_id": 228, "reason": "Mujer Cívica: placa conmemorativa confundida con Bolívar (Fase 2.A)"}
+  ]
+}

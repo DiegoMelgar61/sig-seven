@@ -1,0 +1,44 @@
+tipo,senderos,id_origen,lat,lon,distancia_m,verificar
+CRUCE_SIN_VERTICE,57 59,way/612362655/1 way/1196122816/1,-17.7780888,-63.1930745,,"¿Se puede pasar de un tramo al otro o hay desnivel (puente, escalera)?"
+EXTREMO_CERCANO,16,way/315893204/1,-17.7779324,-63.1924472,0.0,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,18,way/315893211/1,-17.7796329,-63.1915201,4.45,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,25,way/315893223/1,-17.7769272,-63.1927327,4.57,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,29,way/315972672/1,-17.7778519,-63.1901276,3.51,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,29,way/315972672/1,-17.7796485,-63.1914382,2.8,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,47,way/410584791/1,-17.7768874,-63.1927209,4.58,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,48,way/410584792/1,-17.7778202,-63.1901222,3.55,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,49,way/410584794/1,-17.7796401,-63.1914776,4.11,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,57,way/612362655/1,-17.7780892,-63.1930785,0.43,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,57,way/612362655/1,-17.7780878,-63.1930735,0.11,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,59,way/1196122816/1,-17.7780875,-63.1930746,0.12,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,73,way/1210870478/1,-17.7773127,-63.1904326,4.35,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,75,way/1210870482/1,-17.7764133,-63.1909465,2.48,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,76,way/1210870483/1,-17.7763931,-63.1909567,1.66,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,77,way/1210870484/1,-17.776295,-63.1909946,1.1,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,81,way/1210870491/1,-17.7774591,-63.19183,3.47,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,99,way/1210870513/1,-17.7794186,-63.1913349,4.15,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,127,way/250692702/1,-17.7769294,-63.1955649,4.7,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,129,way/250692704/1,-17.7776104,-63.1934266,4.42,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,130,way/250692705/1,-17.7730605,-63.1970251,4.87,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,157,way/250729649/1,-17.7732268,-63.1958152,4.33,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,196,way/250866256/1,-17.7732318,-63.1957747,4.33,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,206,way/251276376/1,-17.7756314,-63.1941327,4.74,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,209,way/315893174/1,-17.7744588,-63.1962107,2.87,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,222,way/316738251/1,-17.7756479,-63.1940687,2.37,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,245,way/326431901/1,-17.7756742,-63.1943673,3.09,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,265,way/612362656/1,-17.77797,-63.1935309,1.3,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,267,way/1193798969/1,-17.777956,-63.1935393,1.34,¿El sendero continúa hasta el tramo vecino o termina aquí?
+EXTREMO_CERCANO,268,way/1193798971/1,-17.7776491,-63.1934375,4.43,¿El sendero continúa hasta el tramo vecino o termina aquí?
+COMPONENTE_AISLADA,57,way/612362655/1,-17.7780877,-63.1930725,,¿Estos 1 tramo(s) de CAM se conectan con la red principal?
+COMPONENTE_AISLADA,116 119 126 131 133 134 137 270 271 319,way/250692688/1 way/250692691/1 way/250692701/1 way/250692706/1 way/250692709/1 way/250692710/1 way/250692715/1 way/1206295746/1 way/1206295747/1 way/1210826020/1,-17.773026,-63.1983843,,¿Estos 10 tramo(s) de MOD se conectan con la red principal?
+COMPONENTE_AISLADA,157 177,way/250729649/1 way/250729677/1,-17.7732613,-63.1958188,,¿Estos 2 tramo(s) de MOD se conectan con la red principal?
+COMPONENTE_AISLADA,166 178,way/250729662/1 way/250729678/1,-17.7733354,-63.1951904,,¿Estos 2 tramo(s) de MOD se conectan con la red principal?
+COMPONENTE_AISLADA,265 267,way/612362656/1 way/1193798969/1,-17.7779715,-63.1935347,,¿Estos 2 tramo(s) de MOD se conectan con la red principal?
+COMPONENTE_AISLADA,251,way/441315597/1,-17.7698742,-63.1919732,,¿Estos 1 tramo(s) de MOD se conectan con la red principal?
+COMPONENTE_AISLADA,282,way/1210825952/1,-17.7745542,-63.1966801,,¿Estos 1 tramo(s) de MOD se conectan con la red principal?
+ESCALERA,57,way/612362655/1,-17.7780877,-63.1930725,,¿Existe rampa o recorrido alternativo sin escalones?
+ESCALERA,265,way/612362656/1,-17.7779715,-63.1935347,,¿Existe rampa o recorrido alternativo sin escalones?
+ESCALERA,267,way/1193798969/1,-17.7779729,-63.1935447,,¿Existe rampa o recorrido alternativo sin escalones?
+ESCALERA,274,way/1210825944/1,-17.7751424,-63.19601,,¿Existe rampa o recorrido alternativo sin escalones?
+ESCALERA,277,way/1210825947/1,-17.7750425,-63.1960359,,¿Existe rampa o recorrido alternativo sin escalones?
+ESCALERA,306,way/1210825998/1,-17.7768851,-63.1943593,,¿Existe rampa o recorrido alternativo sin escalones?

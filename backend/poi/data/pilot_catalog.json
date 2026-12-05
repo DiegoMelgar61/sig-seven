@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "description": "Catálogo piloto de la Fase 1 (8 lugares). Conjunto experimental inicial, no el límite del producto. Fuente: docs/research/POI_DATA_SOURCES.md y POI_CANDIDATES.csv (consulta 2026-12-03).",
+  "conventions": {
+    "wikidata": "QID confirmado: existe en Wikidata y se identificó durante la investigación.",
+    "osm.match_status": "CONFIRMADA solo si OSM tiene la etiqueta wikidata con el mismo QID; NOMBRE queda PENDIENTE_REVISION hasta una revisión humana.",
+    "research_coordinates": "Coordenada inicial NO verificada (Wikidata P625 al 2026-12-03). Solo se usa para detectar cambios en la fuente.",
+    "risks": "Riesgos de calidad de datos o visuales; no son conclusiones de reconocimiento."
+  },
+  "places": [
+    {
+      "wikidata": "Q5758383",
+      "label": "Catedral Basílica de San Lorenzo",
+      "category": "RELIGIOSO",
+      "osm": [{"ref": "way/302935722", "match_method": "ETIQUETA_WIKIDATA", "match_status": "CONFIRMADA"}],
+      "research_coordinates": {"lat": -17.78416667, "lon": -63.18166667},
+      "risks": ["Escena compartida con la Plaza 24 de Septiembre y el monumento a Warnes", "Commons mezcla interiores y exteriores"]
+    },
+    {
+      "wikidata": "Q42837590",
+      "label": "Libertador Simón Bolívar (estatua ecuestre)",
+      "category": "MONUMENTO",
+      "osm": [{"ref": "node/3996040457", "match_method": "NOMBRE", "match_status": "PENDIENTE_REVISION"}],
+      "research_coordinates": {"lat": -17.791858, "lon": -63.177777},
+      "risks": ["Par visualmente similar con José Manuel Mercado"]
+    },
+    {
+      "wikidata": "Q42837801",
+      "label": "Mujer Cívica Cruceña",
+      "category": "MONUMENTO",
+      "osm": [{"ref": "way/426615182", "match_method": "NOMBRE", "match_status": "PENDIENTE_REVISION",
+               "note": "El elemento es la rotonda 'Rotonda Mujer Civica', no necesariamente el monumento"}],
+      "research_coordinates": {"lat": -17.774874, "lon": -63.182229},
+      "risks": ["Asociación OSM con una rotonda", "Contexto vial cambiante"]
+    },
+    {
+      "wikidata": "Q20014293",
+      "label": "Cristo Redentor",
+      "category": "MONUMENTO",
+      "osm": [{"ref": "node/2923720179", "match_method": "ETIQUETA_WIKIDATA", "match_status": "CONFIRMADA"}],
+      "research_coordinates": {"lat": -17.7705, "lon": -63.1826},
+      "risks": ["Silueta pequeña en fotografías lejanas"]
+    },
+    {
+      "wikidata": "Q42838756",
+      "label": "Casa de la Cultura Raúl Otero Reiche",
+      "category": "CULTURAL",
+      "osm": [{"ref": "node/14324378217", "match_method": "NOMBRE", "match_status": "PENDIENTE_REVISION"}],
+      "research_coordinates": {"lat": -17.78329, "lon": -63.18279},
+      "risks": ["Galerías coloniales repetidas en el casco viejo"]
+    },
+    {
+      "wikidata": "Q42837293",
+      "label": "Coronel José Manuel Mercado (estatua ecuestre)",
+      "category": "MONUMENTO",
+      "osm": [{"ref": "node/4083151075", "match_method": "NOMBRE", "match_status": "PENDIENTE_REVISION"}],
+      "research_coordinates": {"lat": -17.798013, "lon": -63.186196},
+      "risks": ["Par visualmente similar con Simón Bolívar", "Uploader dominante 43 % en Commons"]
+    },
+    {
+      "wikidata": "Q42837224",
+      "label": "Coronel Ignacio Warnes",
+      "category": "MONUMENTO",
+      "osm": [{"ref": "node/1773713892", "match_method": "NOMBRE", "match_status": "PENDIENTE_REVISION"}],
+      "research_coordinates": {"lat": -17.783297, "lon": -63.182121},
+      "risks": ["Dentro de la Plaza 24 de Septiembre, junto a la Catedral"]
+    },
+    {
+      "wikidata": "Q42837688",
+      "label": "Monumento Madre India",
+      "category": "MONUMENTO",
+      "osm": [{"ref": "node/598264040", "match_method": "NOMBRE", "match_status": "PENDIENTE_REVISION"}],
+      "research_coordinates": {"lat": -17.798064, "lon": -63.175165},
+      "conditional": "Piloto condicionado: 9 fotos en Commons, solo 5 de ≥ 1600 px; completar referencias antes de la Fase 2",
+      "risks": ["Pocas fotografías de referencia"]
+    }
+  ]
+}

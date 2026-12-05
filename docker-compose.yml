@@ -10,7 +10,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      # Solo localhost; el puerto del host se cambia si 5432 ya está ocupado
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -33,5 +34,31 @@ services:
       db:
         condition: service_healthy
 
+  # Motor visual experimental (Fase 2.A). Solo se ejecuta a pedido: docker compose run --rm vision ...
+  vision:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.vision
+    profiles: ["vision"]
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      RECOGNITION_DATA_DIR: /data/recognition
+      RECOGNITION_MANIFEST: /dataset/REFERENCIA_LOTE1.jsonl
+      RECOGNITION_EVALUATION_DIR: /app/var/evaluation
+      # Sin llamadas a Hugging Face en ejecución: los pesos se leen del volumen
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ./backend:/app
+      # Fotos y manifiesto en solo lectura: el motor no puede modificarlos
+      - ./backend/media:/app/media:ro
+      - ./docs/dataset:/dataset:ro
+      # Pesos, caché de embeddings e índice: fuera de Git y de MEDIA_ROOT
+      - recognition_data:/data/recognition
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  recognition_data:
